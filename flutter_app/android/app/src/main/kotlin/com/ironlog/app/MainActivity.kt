@@ -11,6 +11,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private val storageChannel = "ironlog/storage"
     private val exportChannel = "ironlog/export"
+    private val audioChannel = "ironlog/audio"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -52,6 +53,43 @@ class MainActivity : FlutterActivity() {
                     result.success(false)
                 } catch (_: Exception) {
                     result.success(false)
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, audioChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "startRestTimer", "updateRestTimer" -> {
+                        val endTimeEpochMs = call.argument<Number>("endTimeEpochMs")?.toLong()
+                        if (endTimeEpochMs == null || endTimeEpochMs <= 0L) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        val alertMode = call.argument<String>("alertMode") ?: "headphoneOnly"
+                        val vibrate = call.argument<Boolean>("vibrate") ?: true
+                        val started = RestTimerForegroundService.startOrUpdate(
+                            context = applicationContext,
+                            endTimeEpochMs = endTimeEpochMs,
+                            alertMode = alertMode,
+                            vibrate = vibrate,
+                            isUpdate = call.method == "updateRestTimer",
+                        )
+                        result.success(started)
+                    }
+                    "cancelRestTimer" -> {
+                        RestTimerForegroundService.cancel(applicationContext)
+                        result.success(true)
+                    }
+                    "playPreviewCue" -> {
+                        val alertMode = call.argument<String>("alertMode") ?: "headphoneOnly"
+                        val vibrate = call.argument<Boolean>("vibrate") ?: true
+                        RestCuePlayer.playCue(applicationContext, alertMode, vibrate)
+                        result.success(true)
+                    }
+                    "isHeadsetConnected" -> {
+                        result.success(RestCuePlayer.isHeadsetConnected(applicationContext))
+                    }
+                    else -> result.notImplemented()
                 }
             }
     }
