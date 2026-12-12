@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ironlog/core/models/exercise_set.dart';
 import 'package:ironlog/core/models/exercise_template.dart';
 import 'package:ironlog/core/models/workout_session.dart';
-import 'package:ironlog/features/dashboard/presentation/dashboard_page.dart';
+import 'package:ironlog/features/analytics/domain/workout_history_filter.dart';
 import 'package:ironlog/core/settings/app_settings.dart';
 
 void main() {
