@@ -1,37 +1,78 @@
 import 'package:flutter/material.dart';
 
+import 'app_colors.dart';
+import 'app_typography.dart';
+
 class AppTheme {
   const AppTheme._();
 
-  static ThemeData dark() {
-    const background = Color(0xff0d0f16);
-    const surface = Color(0xff171923);
+  static ThemeMode resolveThemeMode(String mode) {
+    return switch (mode) {
+      'light' => ThemeMode.light,
+      'dark' => ThemeMode.dark,
+      _ => ThemeMode.system,
+    };
+  }
+
+  static ThemeData light() => _build(
+    brightness: Brightness.light,
+    colors: AppColors.light,
+    surface: const Color(0xFFFFFFFF),
+  );
+
+  static ThemeData dark() => _build(
+    brightness: Brightness.dark,
+    colors: AppColors.dark,
+    surface: const Color(0xFF161B26),
+  );
+
+  static ThemeData _build({
+    required Brightness brightness,
+    required AppColors colors,
+    required Color surface,
+  }) {
     final scheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xffff8f4a),
-      brightness: Brightness.dark,
+      seedColor: colors.accent,
+      brightness: brightness,
+      primary: colors.accent,
       surface: surface,
+      onSurface: colors.textPrimary,
+      onSurfaceVariant: colors.textSecondary,
     );
+
     return ThemeData(
       useMaterial3: true,
+      brightness: brightness,
       colorScheme: scheme,
-      scaffoldBackgroundColor: background,
-      appBarTheme: const AppBarTheme(
-        backgroundColor: background,
+      scaffoldBackgroundColor: colors.canvas,
+      textTheme: AppTypography.textTheme(colors),
+      extensions: <ThemeExtension<dynamic>>[colors],
+      appBarTheme: AppBarTheme(
+        backgroundColor: colors.canvas,
+        foregroundColor: colors.textPrimary,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
       ),
       cardTheme: CardThemeData(
-        color: surface,
+        color: colors.cardSurface,
         elevation: 0,
         margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: BorderSide(color: colors.cardBorder, width: 1),
+        ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: background,
-        indicatorColor: scheme.primary.withValues(alpha: 0.18),
+        backgroundColor: colors.canvas,
+        indicatorColor: colors.accent.withValues(alpha: 0.16),
         labelTextStyle: WidgetStatePropertyAll(
-          TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+          AppTypography.caption.copyWith(color: colors.textSecondary),
         ),
+      ),
+      dividerTheme: DividerThemeData(
+        color: colors.textSecondary.withValues(alpha: 0.14),
+        thickness: 1,
+        space: 1,
       ),
     );
   }
