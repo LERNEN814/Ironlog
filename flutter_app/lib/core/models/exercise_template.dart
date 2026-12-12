@@ -9,8 +9,14 @@ abstract class ExerciseTemplate with _$ExerciseTemplate {
     required String id,
     required String name,
     @Default('strength') String category,
+    String? bodyPart,
     String? equipment,
     @Default(<String>[]) List<String> targetMuscleIds,
+    String? mediaImagePath,
+    String? mediaGifPath,
+    @Default(<String>[]) List<String> instructionSteps,
+    String? attribution,
+    @Default('local') String source,
     @Default(3) int defaultSets,
     @Default(10) int defaultReps,
     required DateTime createdAt,
@@ -28,4 +34,6 @@ abstract class ExerciseTemplate with _$ExerciseTemplate {
       defaultSets > 0 &&
       defaultReps > 0 &&
       name.trim().isNotEmpty;
+
+  bool get hasAnimation => mediaGifPath?.trim().isNotEmpty == true;
 }

@@ -6,6 +6,7 @@ import '../models/backup_bundle.dart';
 import '../models/body_metric.dart';
 import '../models/exercise_template.dart';
 import '../models/workout_session.dart';
+import '../models/workout_routine_template.dart';
 
 class BackupCodec {
   const BackupCodec._();
@@ -82,6 +83,7 @@ class BackupCodec {
     required Iterable<ExerciseTemplate> templates,
     required Iterable<WorkoutSession> sessions,
     required Iterable<BodyMetric> metrics,
+    Iterable<WorkoutRoutineTemplate> workoutRoutineTemplates = const [],
     Map<String, dynamic> settings = const {},
     DateTime? now,
   }) => BackupBundle(
@@ -90,5 +92,6 @@ class BackupCodec {
     exerciseTemplates: templates.toList(growable: false),
     workoutSessions: sessions.toList(growable: false),
     bodyMetrics: metrics.toList(growable: false),
+    workoutRoutineTemplates: workoutRoutineTemplates.toList(growable: false),
   );
 }

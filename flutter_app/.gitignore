@@ -46,3 +46,8 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Large local exercise dataset & media assets (kept locally, excluded from Git)
+assets/exercises/images/
+assets/exercises/videos/
+assets/exercises/data/exercises.json

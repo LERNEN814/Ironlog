@@ -12,6 +12,7 @@ import '../../../core/models/domain_enums.dart';
 import '../../../core/models/exercise_set.dart';
 import '../../../core/models/exercise_template.dart';
 import '../../../core/models/workout_session.dart';
+import '../../../core/models/workout_routine_template.dart';
 import '../../workout/application/personal_records.dart';
 import '../../../core/providers/repository_providers.dart';
 import '../../../core/providers/notification_providers.dart';
@@ -22,6 +23,13 @@ import '../../../core/settings/app_settings.dart';
 import '../../heatmap/application/muscle_load_aggregator.dart';
 import '../../heatmap/domain/muscle_region.dart';
 import '../../heatmap/presentation/widgets/muscle_heatmap.dart';
+import '../../workout/presentation/active_workout_page.dart';
+import '../../workout/presentation/workout_setup_page.dart';
+import '../../workout/presentation/routine_name_dialog.dart';
+import '../../exercises/data/exercise_catalog.dart';
+import '../../exercises/data/exercise_dataset_loader.dart';
+import '../../exercises/presentation/exercise_explorer_page.dart';
+import '../../exercises/presentation/exercise_localization.dart';
 
 final selectedHeatmapRegionProvider = StateProvider<String?>((ref) => null);
 final selectedMuscleViewProvider = StateProvider<MuscleView>(
@@ -29,12 +37,36 @@ final selectedMuscleViewProvider = StateProvider<MuscleView>(
 );
 final heatmapDateRangeProvider = StateProvider<DateTimeRange?>((ref) => null);
 final templateOrderProvider = StateProvider<List<String>>((ref) => const []);
+final dashboardTabProvider = StateProvider<int>((ref) => 0);
+
+List<ExerciseTemplate> uniqueExerciseTemplatesById(
+  Iterable<ExerciseTemplate> templates,
+) {
+  final byId = <String, ExerciseTemplate>{};
+  for (final template in templates) {
+    if (template.id.trim().isEmpty) continue;
+    byId.putIfAbsent(template.id, () => template);
+  }
+  return byId.values.toList(growable: false);
+}
+
+List<String> uniqueNonEmptyIds(Iterable<String> values) {
+  final unique = <String>{};
+  for (final value in values) {
+    final normalized = value.trim();
+    if (normalized.isNotEmpty) unique.add(normalized);
+  }
+  return unique.toList(growable: false);
+}
 
 List<ExerciseTemplate> orderExerciseTemplates(
   List<ExerciseTemplate> templates,
   List<String> order,
 ) {
-  final byId = {for (final template in templates) template.id: template};
+  final byId = {
+    for (final template in uniqueExerciseTemplatesById(templates))
+      template.id: template,
+  };
   final ordered = <ExerciseTemplate>[];
   for (final id in order) {
     final template = byId.remove(id);
@@ -83,7 +115,7 @@ List<WorkoutSession> filterWorkoutSessions({
       final hasMuscle = templates.any(
         (template) =>
             exerciseIds.contains(template.id) &&
-            template.targetMuscleIds.contains(muscleId),
+            uniqueNonEmptyIds(template.targetMuscleIds).contains(muscleId),
       );
       if (!hasMuscle) return false;
     }
@@ -99,22 +131,21 @@ class DashboardPage extends ConsumerStatefulWidget {
 }
 
 class _DashboardPageState extends ConsumerState<DashboardPage> {
-  var _selectedIndex = 0;
-
   @override
   Widget build(BuildContext context) {
+    final selectedIndex = ref.watch(dashboardTabProvider);
     final pages = <Widget>[
       const _OverviewPage(),
       const _WorkoutLogPage(),
-      const _TrendsPage(),
+      const _HistoryPage(),
       const _SettingsPage(),
     ];
     return Scaffold(
-      body: IndexedStack(index: _selectedIndex, children: pages),
+      body: IndexedStack(index: selectedIndex, children: pages),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedIndex,
+        selectedIndex: selectedIndex,
         onDestinationSelected: (index) =>
-            setState(() => _selectedIndex = index),
+            ref.read(dashboardTabProvider.notifier).state = index,
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.dashboard_outlined),
@@ -127,9 +158,9 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
             label: '训练',
           ),
           NavigationDestination(
-            icon: Icon(Icons.show_chart_outlined),
-            selectedIcon: Icon(Icons.show_chart_rounded),
-            label: '趋势',
+            icon: Icon(Icons.history_rounded),
+            selectedIcon: Icon(Icons.history_rounded),
+            label: '历史',
           ),
           NavigationDestination(
             icon: Icon(Icons.settings_outlined),
@@ -214,9 +245,10 @@ class _OverviewPage extends ConsumerWidget {
             ),
             actions: [
               IconButton(
-                tooltip: '开始训练',
-                icon: const Icon(Icons.add_circle_outline_rounded),
-                onPressed: () => _showWorkoutEditor(context, ref),
+                tooltip: '进入训练',
+                icon: const Icon(Icons.fitness_center_rounded),
+                onPressed: () =>
+                    ref.read(dashboardTabProvider.notifier).state = 1,
               ),
               const SizedBox(width: 12),
             ],
@@ -231,6 +263,16 @@ class _OverviewPage extends ConsumerWidget {
                   unit:
                       ref.watch(appSettingsProvider).valueOrNull?.weightUnit ??
                       WeightUnit.kg,
+                ),
+                const Gap(12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: () =>
+                        ref.read(dashboardTabProvider.notifier).state = 1,
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    label: const Text('进入训练'),
+                  ),
                 ),
                 const Gap(16),
                 Card(
@@ -387,8 +429,9 @@ class _OverviewPage extends ConsumerWidget {
                     icon: Icons.fitness_center_outlined,
                     title: '还没有训练记录',
                     subtitle: '完成第一组训练后，热力图会自动更新。',
-                    actionLabel: '记录一组训练',
-                    onAction: () => _showWorkoutEditor(context, ref),
+                    actionLabel: '进入训练',
+                    onAction: () =>
+                        ref.read(dashboardTabProvider.notifier).state = 1,
                   )
                 else
                   ...recent
@@ -596,6 +639,7 @@ class _WorkoutLogPageState extends ConsumerState<_WorkoutLogPage> {
   DateTimeRange? _dateRange;
   String? _actionFilter;
   String? _muscleFilter;
+  final Set<String> _dismissedSessionIds = <String>{};
 
   List<ExerciseTemplate> _orderedTemplates(
     List<ExerciseTemplate> templates,
@@ -615,9 +659,15 @@ class _WorkoutLogPageState extends ConsumerState<_WorkoutLogPage> {
     final ref = this.ref;
     final sessionsState = ref.watch(workoutSessionsProvider);
     final sessions = sessionsState.valueOrNull ?? const <WorkoutSession>[];
+    final visibleSessions = sessions
+        .where((session) => !_dismissedSessionIds.contains(session.id))
+        .toList(growable: false);
     final templates =
         ref.watch(exerciseTemplatesProvider).valueOrNull ??
         const <ExerciseTemplate>[];
+    final routineState = ref.watch(workoutRoutineTemplatesProvider);
+    final routines =
+        routineState.valueOrNull ?? const <WorkoutRoutineTemplate>[];
     final settingsOrder = ref
         .watch(appSettingsProvider)
         .valueOrNull
@@ -630,14 +680,14 @@ class _WorkoutLogPageState extends ConsumerState<_WorkoutLogPage> {
         orderedTemplates.any((template) => template.id == _actionFilter)
         ? _actionFilter
         : null;
-    final muscles = {
-      for (final template in templates) ...template.targetMuscleIds,
-    }.toList()..sort();
+    final muscles = uniqueNonEmptyIds(
+      templates.expand((template) => template.targetMuscleIds),
+    )..sort();
     final activeMuscleFilter = muscles.contains(_muscleFilter)
         ? _muscleFilter
         : null;
     final filtered = filterWorkoutSessions(
-      sessions: sessions,
+      sessions: visibleSessions,
       templates: templates,
       dateRange: _dateRange,
       actionId: activeActionFilter,
@@ -648,6 +698,7 @@ class _WorkoutLogPageState extends ConsumerState<_WorkoutLogPage> {
         _dateRange != null ||
         activeActionFilter != null ||
         activeMuscleFilter != null;
+    final isNarrowFilterLayout = MediaQuery.sizeOf(context).width < 600;
     return SafeArea(
       child: CustomScrollView(
         slivers: [
@@ -656,9 +707,9 @@ class _WorkoutLogPageState extends ConsumerState<_WorkoutLogPage> {
             title: const Text('训练记录'),
             actions: [
               IconButton(
-                tooltip: '新建训练',
-                onPressed: () => _showWorkoutEditor(context, ref),
-                icon: const Icon(Icons.add_rounded),
+                tooltip: '直接开始训练',
+                onPressed: () => _startDirectWorkout(context, ref, templates),
+                icon: const Icon(Icons.play_arrow_rounded),
               ),
             ],
           ),
@@ -667,129 +718,36 @@ class _WorkoutLogPageState extends ConsumerState<_WorkoutLogPage> {
             sliver: SliverToBoxAdapter(
               child: Card(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+                  padding: const EdgeInsets.all(16),
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      ListTile(
-                        title: const Text('动作库与训练模板'),
-                        subtitle: Text('${templates.length} 个动作，可编辑目标肌群和次数'),
-                        trailing: IconButton(
-                          tooltip: '添加动作模板',
-                          onPressed: () => _showTemplateEditor(context, ref),
-                          icon: const Icon(Icons.add_rounded),
+                      Text(
+                        '开始训练',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      const SizedBox(height: 4),
+                      const Text('直接选择动作，或从已固定的训练模板开始。'),
+                      const SizedBox(height: 12),
+                      FilledButton.icon(
+                        onPressed: () =>
+                            _startDirectWorkout(context, ref, templates),
+                        icon: const Icon(Icons.add_rounded),
+                        label: const Text('直接添加动作'),
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: routines.isEmpty
+                            ? null
+                            : () =>
+                                  _startRoutineWorkout(context, ref, routines),
+                        icon: const Icon(Icons.push_pin_outlined),
+                        label: Text(
+                          routines.isEmpty
+                              ? '使用模板（暂无固定模板）'
+                              : '使用训练模板（${routines.length}）',
                         ),
                       ),
-                      if (orderedTemplates.isNotEmpty)
-                        ReorderableListView.builder(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          itemCount: orderedTemplates.length,
-                          onReorderItem: (oldIndex, newIndex) {
-                            final ids = orderedTemplates
-                                .map((template) => template.id)
-                                .toList();
-                            final id = ids.removeAt(oldIndex);
-                            ids.insert(newIndex, id);
-                            ref.read(templateOrderProvider.notifier).state =
-                                ids;
-                            final settings = ref
-                                .read(appSettingsProvider)
-                                .valueOrNull;
-                            if (settings != null) {
-                              ref
-                                  .read(appSettingsProvider.notifier)
-                                  .setTemplateOrder(settings, ids);
-                            }
-                          },
-                          itemBuilder: (context, index) {
-                            final template = orderedTemplates[index];
-                            return ListTile(
-                              key: ValueKey(template.id),
-                              dense: true,
-                              leading: const Icon(
-                                Icons.fitness_center_outlined,
-                                size: 20,
-                              ),
-                              title: Text(template.name),
-                              subtitle: Text(
-                                '${template.defaultSets} 组 × ${template.defaultReps} 次 · ${template.targetMuscleIds.join(' · ')}',
-                              ),
-                              onTap: () => _showTemplateEditor(
-                                context,
-                                ref,
-                                existing: template,
-                              ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  IconButton(
-                                    tooltip: '删除模板',
-                                    onPressed: () async {
-                                      final confirmed = await showDialog<bool>(
-                                        context: context,
-                                        builder: (dialogContext) => AlertDialog(
-                                          title: const Text('删除动作模板？'),
-                                          content: Text(
-                                            '删除“${template.name}”不会删除已有训练记录。',
-                                          ),
-                                          actions: [
-                                            TextButton(
-                                              onPressed: () => Navigator.pop(
-                                                dialogContext,
-                                                false,
-                                              ),
-                                              child: const Text('取消'),
-                                            ),
-                                            FilledButton(
-                                              onPressed: () => Navigator.pop(
-                                                dialogContext,
-                                                true,
-                                              ),
-                                              child: const Text('删除'),
-                                            ),
-                                          ],
-                                        ),
-                                      );
-                                      if (confirmed == true &&
-                                          context.mounted) {
-                                        await ref
-                                            .read(
-                                              exerciseTemplatesProvider
-                                                  .notifier,
-                                            )
-                                            .delete(template.id);
-                                      }
-                                    },
-                                    icon: const Icon(
-                                      Icons.delete_outline_rounded,
-                                      size: 20,
-                                    ),
-                                  ),
-                                  ReorderableDragStartListener(
-                                    index: index,
-                                    child: Semantics(
-                                      button: true,
-                                      label: '拖动 ${template.name} 调整顺序',
-                                      hint: '长按后拖动以调整动作模板顺序',
-                                      child: const Padding(
-                                        padding: EdgeInsets.all(8),
-                                        child: Icon(Icons.drag_handle_rounded),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            );
-                          },
-                        )
-                      else
-                        const Padding(
-                          padding: EdgeInsets.only(bottom: 10),
-                          child: Text(
-                            '还没有动作模板',
-                            style: TextStyle(color: Color(0xff9aa0b2)),
-                          ),
-                        ),
                     ],
                   ),
                 ),
@@ -800,92 +758,119 @@ class _WorkoutLogPageState extends ConsumerState<_WorkoutLogPage> {
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
             sliver: SliverToBoxAdapter(
               child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      DropdownButton<String>(
-                        value: activeActionFilter ?? '',
-                        hint: const Text('全部动作'),
-                        underline: const SizedBox.shrink(),
-                        items: [
-                          const DropdownMenuItem(
-                            value: '',
-                            child: Text('全部动作'),
-                          ),
-                          ...orderedTemplates.map(
-                            (template) => DropdownMenuItem(
-                              value: template.id,
-                              child: Text(template.name),
-                            ),
-                          ),
-                        ],
-                        onChanged: (value) => setState(
-                          () => _actionFilter = value == null || value.isEmpty
-                              ? null
-                              : value,
-                        ),
-                      ),
-                      DropdownButton<String>(
-                        value: activeMuscleFilter ?? '',
-                        hint: const Text('全部肌群'),
-                        underline: const SizedBox.shrink(),
-                        items: [
-                          const DropdownMenuItem(
-                            value: '',
-                            child: Text('全部肌群'),
-                          ),
-                          ...muscles.map(
-                            (muscle) => DropdownMenuItem(
-                              value: muscle,
-                              child: Text(muscle),
-                            ),
-                          ),
-                        ],
-                        onChanged: (value) => setState(
-                          () => _muscleFilter = value == null || value.isEmpty
-                              ? null
-                              : value,
-                        ),
-                      ),
-                      Semantics(
-                        button: true,
-                        label: _dateRange == null
-                            ? '训练历史日期筛选，未选择日期'
-                            : '训练历史日期筛选，${DateFormat('yyyy年MM月dd日').format(_dateRange!.start)}至${DateFormat('yyyy年MM月dd日').format(_dateRange!.end)}',
-                        child: OutlinedButton.icon(
-                          onPressed: () async {
-                            final picked = await showDateRangePicker(
-                              context: context,
-                              firstDate: DateTime(2020),
-                              lastDate: DateTime.now().add(
-                                const Duration(days: 1),
-                              ),
-                              initialDateRange: _dateRange,
-                            );
-                            if (picked != null && mounted) {
-                              setState(() => _dateRange = picked);
-                            }
-                          },
-                          icon: const Icon(Icons.date_range_rounded, size: 18),
-                          label: Text(
-                            _dateRange == null
-                                ? '日期'
-                                : '${DateFormat('MM/dd').format(_dateRange!.start)}-${DateFormat('MM/dd').format(_dateRange!.end)}',
-                          ),
-                        ),
-                      ),
-                      if (hasFilters)
-                        TextButton.icon(
-                          onPressed: _clearFilters,
-                          icon: const Icon(Icons.clear_rounded, size: 18),
-                          label: const Text('清除筛选'),
-                        ),
-                    ],
+                child: ListTile(
+                  leading: const Icon(Icons.fitness_center_rounded),
+                  title: const Text('动作探索'),
+                  subtitle: const Text('查看动作演示和训练要点'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const ExerciseExplorerPage(),
+                    ),
                   ),
+                ),
+              ),
+            ),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+            sliver: SliverToBoxAdapter(
+              child: Card(
+                child: ExpansionTile(
+                  leading: const Icon(Icons.filter_list_rounded),
+                  title: const Text('筛选训练记录'),
+                  subtitle: Text(hasFilters ? '已应用筛选' : '按动作、部位或日期筛选'),
+                  childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          DropdownButton<String?>(
+                            value: activeActionFilter,
+                            isExpanded: isNarrowFilterLayout,
+                            hint: const Text('全部动作'),
+                            underline: const SizedBox.shrink(),
+                            items: [
+                              const DropdownMenuItem<String?>(
+                                value: null,
+                                child: Text('全部动作'),
+                              ),
+                              ...orderedTemplates.map(
+                                (template) => DropdownMenuItem<String?>(
+                                  value: template.id,
+                                  child: Text(
+                                    localizedExerciseName(template.name),
+                                  ),
+                                ),
+                              ),
+                            ],
+                            onChanged: (value) =>
+                                setState(() => _actionFilter = value),
+                          ),
+                          DropdownButton<String?>(
+                            value: activeMuscleFilter,
+                            isExpanded: isNarrowFilterLayout,
+                            hint: const Text('全部肌群'),
+                            underline: const SizedBox.shrink(),
+                            items: [
+                              const DropdownMenuItem<String?>(
+                                value: null,
+                                child: Text('全部肌群'),
+                              ),
+                              ...muscles.map(
+                                (muscle) => DropdownMenuItem<String?>(
+                                  value: muscle,
+                                  child: Text(localizedMuscleName(muscle)),
+                                ),
+                              ),
+                            ],
+                            onChanged: (value) =>
+                                setState(() => _muscleFilter = value),
+                          ),
+                          Semantics(
+                            button: true,
+                            label: _dateRange == null
+                                ? '训练历史日期筛选，未选择日期'
+                                : '训练历史日期筛选，${DateFormat('yyyy年MM月dd日').format(_dateRange!.start)}至${DateFormat('yyyy年MM月dd日').format(_dateRange!.end)}',
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                final picked = await showDateRangePicker(
+                                  context: context,
+                                  firstDate: DateTime(2020),
+                                  lastDate: DateTime.now().add(
+                                    const Duration(days: 1),
+                                  ),
+                                  initialDateRange: _dateRange,
+                                );
+                                if (picked != null && mounted) {
+                                  setState(() => _dateRange = picked);
+                                }
+                              },
+                              icon: const Icon(
+                                Icons.date_range_rounded,
+                                size: 18,
+                              ),
+                              label: Text(
+                                _dateRange == null
+                                    ? '日期'
+                                    : '${DateFormat('MM/dd').format(_dateRange!.start)}-${DateFormat('MM/dd').format(_dateRange!.end)}',
+                              ),
+                            ),
+                          ),
+                          if (hasFilters)
+                            TextButton.icon(
+                              onPressed: _clearFilters,
+                              icon: const Icon(Icons.clear_rounded, size: 18),
+                              label: const Text('清除筛选'),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -902,25 +887,20 @@ class _WorkoutLogPageState extends ConsumerState<_WorkoutLogPage> {
               ),
             )
           else if (sorted.isEmpty)
-            SliverFillRemaining(
-              child: _EmptyState(
-                icon: Icons.calendar_month_outlined,
-                title: hasFilters ? '没有符合筛选的训练' : '训练历史为空',
-                subtitle: hasFilters
-                    ? '调整日期、动作或肌群筛选后重试。'
-                    : templates.isEmpty
-                    ? '先添加一个动作模板，再记录训练。'
-                    : '记录一组后这里会保留完整历史。',
-                actionLabel: hasFilters
-                    ? '清除筛选'
-                    : templates.isEmpty
-                    ? '添加动作模板'
-                    : '开始训练',
-                onAction: hasFilters
-                    ? _clearFilters
-                    : () => templates.isEmpty
-                          ? _showTemplateEditor(context, ref)
-                          : _showWorkoutEditor(context, ref),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+              sliver: SliverToBoxAdapter(
+                child: _EmptyState(
+                  icon: Icons.calendar_month_outlined,
+                  title: hasFilters ? '没有符合筛选的训练' : '训练历史为空',
+                  subtitle: hasFilters
+                      ? '调整日期、动作或肌群筛选后重试。'
+                      : '开始训练后，完成的记录会保存在这里。',
+                  actionLabel: hasFilters ? '清除筛选' : '开始训练',
+                  onAction: hasFilters
+                      ? _clearFilters
+                      : () => _startDirectWorkout(context, ref, templates),
+                ),
               ),
             )
           else
@@ -940,14 +920,19 @@ class _WorkoutLogPageState extends ConsumerState<_WorkoutLogPage> {
                         child: const Icon(Icons.delete_outline),
                       ),
                       direction: DismissDirection.endToStart,
-                      onDismissed: (_) => ref
-                          .read(workoutSessionsProvider.notifier)
-                          .delete(session.id),
+                      onDismissed: (_) => _dismissSession(session.id),
                       child: _WorkoutTile(
                         session: session,
                         expanded: true,
-                        onTap: () =>
-                            _showWorkoutEditor(context, ref, existing: session),
+                        onTap: () => _openWorkoutSession(context, ref, session),
+                        onPin: session.isCompleted
+                            ? () => _pinSessionAsRoutine(
+                                context,
+                                ref,
+                                session,
+                                templates,
+                              )
+                            : null,
                       ),
                     ),
                   );
@@ -958,6 +943,256 @@ class _WorkoutLogPageState extends ConsumerState<_WorkoutLogPage> {
       ),
     );
   }
+
+  Future<void> _dismissSession(String id) async {
+    if (mounted) {
+      setState(() => _dismissedSessionIds.add(id));
+    }
+    await ref.read(workoutSessionsProvider.notifier).delete(id);
+  }
+
+  Future<void> _startDirectWorkout(
+    BuildContext context,
+    WidgetRef ref,
+    List<ExerciseTemplate> savedExercises,
+  ) async {
+    final dataset = await ref.read(exerciseDatasetProvider.future);
+    if (!context.mounted) return;
+    final byId = <String, ExerciseTemplate>{
+      for (final exercise in dataset) exercise.id: exercise,
+      for (final exercise in savedExercises) exercise.id: exercise,
+    };
+    final selected = await Navigator.of(context)
+        .push<List<WorkoutRoutineExercise>>(
+          MaterialPageRoute(
+            builder: (_) => WorkoutSetupPage(
+              availableExercises: uniqueExerciseTemplatesById(byId.values),
+              libraryExercises: uniqueExerciseTemplatesById(savedExercises),
+              onRemoveLibraryExercise: (exercise) async {
+                await ref
+                    .read(exerciseTemplatesProvider.notifier)
+                    .delete(exercise.id);
+              },
+            ),
+          ),
+        );
+    if (selected == null || selected.isEmpty || !context.mounted) return;
+    await _persistExerciseSnapshots(ref, selected);
+    if (!context.mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => ActiveWorkoutPage(exercises: selected)),
+    );
+  }
+
+  Future<void> _openWorkoutSession(
+    BuildContext context,
+    WidgetRef ref,
+    WorkoutSession session,
+  ) async {
+    final dataset = await ref.read(exerciseDatasetProvider.future);
+    final saved = await _readExerciseTemplates(ref);
+    if (!context.mounted) return;
+    final byId = <String, ExerciseTemplate>{
+      for (final exercise in dataset) exercise.id: exercise,
+      for (final exercise in saved) exercise.id: exercise,
+    };
+    final ids = <String>[
+      ...session.exerciseOrder,
+      ...session.sets.map((set) => set.exerciseId),
+    ];
+    final uniqueIds = <String>[];
+    for (final id in ids) {
+      if (id.trim().isNotEmpty && !uniqueIds.contains(id)) uniqueIds.add(id);
+    }
+    final exercises = <WorkoutRoutineExercise>[];
+    for (final id in uniqueIds) {
+      final snapshot = byId[id];
+      if (snapshot == null) continue;
+      final sets = session.sets.where((set) => set.exerciseId == id).toList()
+        ..sort((a, b) => a.setIndex.compareTo(b.setIndex));
+      exercises.add(
+        WorkoutRoutineExercise(
+          exerciseSnapshot: snapshot,
+          defaultSets: sets.isEmpty ? snapshot.defaultSets : sets.length,
+          defaultReps: sets.isEmpty ? snapshot.defaultReps : sets.last.reps,
+          defaultWeight: sets.isEmpty ? 0 : sets.last.weight,
+        ),
+      );
+    }
+    if (exercises.isEmpty) {
+      await _showWorkoutEditor(context, ref, existing: session);
+      return;
+    }
+    await _persistExerciseSnapshots(ref, exercises);
+    if (!context.mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ActiveWorkoutPage(
+          exercises: exercises,
+          routineId: session.templateId,
+          existingSession: session,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _startRoutineWorkout(
+    BuildContext context,
+    WidgetRef ref,
+    List<WorkoutRoutineTemplate> routines,
+  ) async {
+    if (routines.isEmpty) return;
+    final selectedRoutine = await showDialog<WorkoutRoutineTemplate>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('选择训练模板'),
+        content: SizedBox(
+          width: 460,
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final routine in routines)
+                ListTile(
+                  title: Text(routine.name),
+                  subtitle: Text('${routine.exercises.length} 个动作'),
+                  onTap: () => Navigator.pop(dialogContext, routine),
+                  trailing: IconButton(
+                    tooltip: '删除训练模板',
+                    onPressed: () async {
+                      final confirmed = await showDialog<bool>(
+                        context: dialogContext,
+                        builder: (confirmContext) => AlertDialog(
+                          title: const Text('删除训练模板？'),
+                          content: Text('删除“${routine.name}”不会影响已完成的训练记录。'),
+                          actions: [
+                            TextButton(
+                              onPressed: () =>
+                                  Navigator.pop(confirmContext, false),
+                              child: const Text('取消'),
+                            ),
+                            FilledButton(
+                              onPressed: () =>
+                                  Navigator.pop(confirmContext, true),
+                              child: const Text('删除'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (confirmed == true && dialogContext.mounted) {
+                        await ref
+                            .read(workoutRoutineTemplatesProvider.notifier)
+                            .delete(routine.id);
+                        if (dialogContext.mounted) {
+                          Navigator.pop(dialogContext);
+                        }
+                      }
+                    },
+                    icon: const Icon(Icons.delete_outline_rounded),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('取消'),
+          ),
+        ],
+      ),
+    );
+    if (selectedRoutine == null || !context.mounted) return;
+    await _persistExerciseSnapshots(ref, selectedRoutine.exercises);
+    if (!context.mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ActiveWorkoutPage(
+          exercises: selectedRoutine.exercises,
+          routineId: selectedRoutine.id,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _persistExerciseSnapshots(
+    WidgetRef ref,
+    Iterable<WorkoutRoutineExercise> exercises,
+  ) async {
+    final repository = ref.read(exerciseTemplatesRepositoryProvider);
+    final existing = {
+      for (final exercise in await repository.list()) exercise.id,
+    };
+    for (final exercise in exercises) {
+      final snapshot = exercise.exerciseSnapshot;
+      if (existing.add(snapshot.id)) await repository.save(snapshot);
+    }
+    ref.invalidate(exerciseTemplatesProvider);
+  }
+
+  Future<void> _pinSessionAsRoutine(
+    BuildContext context,
+    WidgetRef ref,
+    WorkoutSession session,
+    List<ExerciseTemplate> templates,
+  ) async {
+    final byId = {
+      for (final template in uniqueExerciseTemplatesById(templates))
+        template.id: template,
+    };
+    final orderedIds = <String>[
+      ...session.exerciseOrder,
+      ...session.sets.map((set) => set.exerciseId),
+    ];
+    final ids = <String>[];
+    for (final id in orderedIds) {
+      if (id.trim().isNotEmpty && !ids.contains(id)) ids.add(id);
+    }
+    final exercises = <WorkoutRoutineExercise>[];
+    for (final id in ids) {
+      final snapshot = byId[id];
+      final sets = session.sets.where((set) => set.exerciseId == id).toList();
+      if (snapshot == null || sets.isEmpty) continue;
+      exercises.add(
+        WorkoutRoutineExercise(
+          exerciseSnapshot: snapshot,
+          defaultSets: sets.length,
+          defaultReps: sets.last.reps,
+          defaultWeight: sets.last.weight,
+        ),
+      );
+    }
+    if (exercises.isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('找不到这次训练的动作资料，无法固定模板。')));
+      return;
+    }
+    final name = await showDialog<String>(
+      context: context,
+      builder: (_) => RoutineNameDialog(
+        title: '固定为训练模板',
+        initialText:
+            '训练 · ${DateFormat('MM月dd日').format(session.startedAt.toLocal())}',
+        labelText: '模板名称',
+      ),
+    );
+    if (name == null || !context.mounted) return;
+    final now = DateTime.now().toUtc();
+    await ref
+        .read(workoutRoutineTemplatesProvider.notifier)
+        .save(
+          WorkoutRoutineTemplate(
+            id: const Uuid().v4(),
+            name: name,
+            sourceSessionId: session.id,
+            exercises: exercises,
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('已固定为训练模板。')));
+  }
 }
 
 class _WorkoutTile extends StatelessWidget {
@@ -965,10 +1200,12 @@ class _WorkoutTile extends StatelessWidget {
     required this.session,
     this.expanded = false,
     this.onTap,
+    this.onPin,
   });
   final WorkoutSession session;
   final bool expanded;
   final VoidCallback? onTap;
+  final VoidCallback? onPin;
   @override
   Widget build(BuildContext context) {
     final settings =
@@ -979,6 +1216,11 @@ class _WorkoutTile extends StatelessWidget {
     final displayVolume = settings.weightUnit == WeightUnit.lb
         ? session.totalVolume * 2.2046226218
         : session.totalVolume;
+    final statusLabel = session.isCompleted
+        ? '已完成'
+        : session.isPaused
+        ? '已暂停'
+        : '进行中';
     return Card(
       child: InkWell(
         onTap: onTap,
@@ -1011,7 +1253,7 @@ class _WorkoutTile extends StatelessWidget {
                     ),
                     const Gap(3),
                     Text(
-                      '${session.sets.length} 组 · ${displayVolume.toStringAsFixed(0)} ${settings.weightUnit.name} · ${session.isCompleted ? '已完成' : '进行中'}',
+                      '${session.sets.length} 组 · ${displayVolume.toStringAsFixed(0)} ${settings.weightUnit.name} · $statusLabel',
                       style: const TextStyle(color: Color(0xff9aa0b2)),
                     ),
                     if (expanded && session.notes?.isNotEmpty == true)
@@ -1022,6 +1264,12 @@ class _WorkoutTile extends StatelessWidget {
                   ],
                 ),
               ),
+              if (onPin != null)
+                IconButton(
+                  tooltip: '固定为训练模板',
+                  onPressed: onPin,
+                  icon: const Icon(Icons.push_pin_outlined),
+                ),
               const Icon(Icons.chevron_right_rounded, color: Color(0xff8f95a8)),
             ],
           ),
@@ -1029,6 +1277,388 @@ class _WorkoutTile extends StatelessWidget {
       ),
     );
   }
+}
+
+class _HistoryPage extends ConsumerStatefulWidget {
+  const _HistoryPage();
+
+  @override
+  ConsumerState<_HistoryPage> createState() => _HistoryPageState();
+}
+
+class _HistoryPageState extends ConsumerState<_HistoryPage> {
+  int _section = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 12, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '历史',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                if (_section == 1)
+                  IconButton(
+                    tooltip: '记录体重',
+                    onPressed: () => _showMetricEditor(context, ref),
+                    icon: const Icon(Icons.add_rounded),
+                  ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+            child: SegmentedButton<int>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: 0,
+                  icon: Icon(Icons.calendar_month_outlined),
+                  label: Text('日历'),
+                ),
+                ButtonSegment(
+                  value: 1,
+                  icon: Icon(Icons.bar_chart_rounded),
+                  label: Text('统计'),
+                ),
+              ],
+              selected: {_section},
+              onSelectionChanged: (selection) =>
+                  setState(() => _section = selection.first),
+            ),
+          ),
+          Expanded(
+            child: IndexedStack(
+              index: _section,
+              children: const [_HistoryCalendarPage(), _TrendsPage()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HistoryCalendarPage extends ConsumerStatefulWidget {
+  const _HistoryCalendarPage();
+
+  @override
+  ConsumerState<_HistoryCalendarPage> createState() =>
+      _HistoryCalendarPageState();
+}
+
+class _HistoryCalendarPageState extends ConsumerState<_HistoryCalendarPage> {
+  DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
+  DateTime _selectedDay = DateTime.now();
+
+  void _changeMonth(int amount) {
+    setState(() {
+      _month = DateTime(_month.year, _month.month + amount);
+      _selectedDay = DateTime(_month.year, _month.month);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sessionsState = ref.watch(workoutSessionsProvider);
+    final sessions = sessionsState.valueOrNull ?? const <WorkoutSession>[];
+    final datasetState = ref.watch(exerciseDatasetProvider);
+    final dataset = datasetState.valueOrNull ?? const <ExerciseTemplate>[];
+    final saved =
+        ref.watch(exerciseTemplatesProvider).valueOrNull ??
+        const <ExerciseTemplate>[];
+    final exercises = <String, ExerciseTemplate>{
+      for (final exercise in dataset) exercise.id: exercise,
+      for (final exercise in saved) exercise.id: exercise,
+    };
+    final sessionsByDay = <DateTime, List<WorkoutSession>>{};
+    for (final session in sessions.where((item) => item.sets.isNotEmpty)) {
+      final local = session.startedAt.toLocal();
+      final day = DateTime(local.year, local.month, local.day);
+      sessionsByDay.putIfAbsent(day, () => []).add(session);
+    }
+    for (final daySessions in sessionsByDay.values) {
+      daySessions.sort((a, b) => a.startedAt.compareTo(b.startedAt));
+    }
+
+    final selectedDay = DateTime(
+      _selectedDay.year,
+      _selectedDay.month,
+      _selectedDay.day,
+    );
+    final selectedSessions = sessionsByDay[selectedDay] ?? const [];
+    final firstDay = DateTime(_month.year, _month.month);
+    final offset = firstDay.weekday % 7;
+    final daysInMonth = DateTime(_month.year, _month.month + 1, 0).day;
+    final cellCount = ((offset + daysInMonth + 6) ~/ 7) * 7;
+    final now = DateTime.now();
+    final canGoForward =
+        _month.year < now.year ||
+        (_month.year == now.year && _month.month < now.month);
+
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+          sliver: SliverToBoxAdapter(
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            DateFormat('yyyy年M月').format(_month),
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: '上个月',
+                          onPressed: () => _changeMonth(-1),
+                          icon: const Icon(Icons.chevron_left_rounded),
+                        ),
+                        IconButton(
+                          tooltip: '下个月',
+                          onPressed: canGoForward
+                              ? () => _changeMonth(1)
+                              : null,
+                          icon: const Icon(Icons.chevron_right_rounded),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        for (final weekday in [
+                          '日',
+                          '一',
+                          '二',
+                          '三',
+                          '四',
+                          '五',
+                          '六',
+                        ])
+                          Expanded(
+                            child: Center(
+                              child: Text(
+                                '周$weekday',
+                                style: TextStyle(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: cellCount,
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 7,
+                            mainAxisExtent: 62,
+                            mainAxisSpacing: 4,
+                            crossAxisSpacing: 4,
+                          ),
+                      itemBuilder: (context, index) {
+                        final date = firstDay
+                            .subtract(Duration(days: offset))
+                            .add(Duration(days: index));
+                        final day = DateTime(date.year, date.month, date.day);
+                        final daySessions = sessionsByDay[day] ?? const [];
+                        final parts =
+                            daySessions
+                                .expand(
+                                  (session) =>
+                                      _sessionBodyParts(session, exercises),
+                                )
+                                .toSet()
+                                .toList()
+                              ..sort();
+                        final inMonth =
+                            date.month == _month.month &&
+                            date.year == _month.year;
+                        final selected = day == selectedDay;
+
+                        return Semantics(
+                          button: true,
+                          selected: selected,
+                          label: [
+                            DateFormat('yyyy年MM月dd日').format(date),
+                            if (daySessions.isNotEmpty) '训练 ${parts.join('、')}',
+                          ].join('，'),
+                          child: Material(
+                            color: selected
+                                ? Theme.of(context).colorScheme.primaryContainer
+                                      .withValues(alpha: .28)
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(8),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(8),
+                              onTap: () {
+                                setState(() {
+                                  _selectedDay = day;
+                                  if (!inMonth) {
+                                    _month = DateTime(day.year, day.month);
+                                  }
+                                });
+                              },
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  border: Border.all(
+                                    color: selected
+                                        ? Theme.of(context).colorScheme.primary
+                                        : daySessions.isNotEmpty
+                                        ? Theme.of(context).colorScheme.primary
+                                              .withValues(alpha: .42)
+                                        : Theme.of(context)
+                                              .colorScheme
+                                              .outlineVariant
+                                              .withValues(alpha: .35),
+                                  ),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      '${date.day}',
+                                      style: TextStyle(
+                                        color: inMonth
+                                            ? null
+                                            : Theme.of(context)
+                                                  .colorScheme
+                                                  .onSurfaceVariant
+                                                  .withValues(alpha: .42),
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                    if (daySessions.isNotEmpty) ...[
+                                      const Icon(
+                                        Icons.fitness_center_rounded,
+                                        size: 13,
+                                      ),
+                                      Text(
+                                        parts.isEmpty ? '训练' : parts.first,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 9),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (datasetState.hasError)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: _ErrorState(
+                message: '动作资料加载失败，训练部位暂不可用',
+                onRetry: () => ref.invalidate(exerciseDatasetProvider),
+              ),
+            ),
+          ),
+        if (sessionsState.isLoading && sessions.isEmpty)
+          const SliverFillRemaining(
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (sessionsState.hasError)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: _ErrorState(
+                message: '训练记录加载失败',
+                onRetry: () => ref.invalidate(workoutSessionsProvider),
+              ),
+            ),
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+            sliver: SliverList(
+              delegate: SliverChildListDelegate([
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    '${DateFormat('M月d日').format(selectedDay)}训练记录',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                if (selectedSessions.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 20),
+                    child: Center(child: Text('这一天暂无训练记录')),
+                  )
+                else
+                  ...selectedSessions.map((session) {
+                    final parts = _sessionBodyParts(session, exercises);
+                    final status = session.isCompleted
+                        ? '已完成'
+                        : session.isPaused
+                        ? '已暂停'
+                        : '进行中';
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: ListTile(
+                        leading: const Icon(Icons.fitness_center_rounded),
+                        title: Text(
+                          '${DateFormat('HH:mm').format(session.startedAt.toLocal())} · $status',
+                        ),
+                        subtitle: Text(
+                          '${parts.isEmpty ? '未识别部位' : parts.join(' · ')} · ${session.sets.length} 组',
+                        ),
+                      ),
+                    );
+                  }),
+              ]),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+List<String> _sessionBodyParts(
+  WorkoutSession session,
+  Map<String, ExerciseTemplate> exercises,
+) {
+  final labels = <String>{};
+  for (final set in session.sets) {
+    final exercise = exercises[set.exerciseId];
+    if (exercise == null) continue;
+    final bodyPart = exercise.bodyPart?.trim();
+    if (bodyPart != null && bodyPart.isNotEmpty) {
+      labels.add(localizedBodyPartName(bodyPart));
+    } else {
+      labels.addAll(exercise.targetMuscleIds.map(localizedMuscleName));
+    }
+  }
+  return labels.toList()..sort();
 }
 
 class _TrendsPage extends ConsumerWidget {
@@ -1071,170 +1701,155 @@ class _TrendsPage extends ConsumerWidget {
               .clamp(0, double.infinity);
     final records = personalRecordsByExercise(sessions);
     final templateNames = {
-      for (final template in templates) template.id: template.name,
+      for (final template in templates)
+        template.id: localizedExerciseName(template.name),
     };
-    return SafeArea(
-      child: CustomScrollView(
-        slivers: [
-          SliverAppBar(
-            pinned: true,
-            title: const Text('趋势与身体数据'),
-            actions: [
-              IconButton(
-                tooltip: '记录体重',
-                onPressed: () => _showMetricEditor(context, ref),
-                icon: const Icon(Icons.add_rounded),
-              ),
-            ],
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
-            sliver: SliverList(
-              delegate: SliverChildListDelegate([
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 16, 14, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          '体重趋势',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                          ),
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+          sliver: SliverList(
+            delegate: SliverChildListDelegate([
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 16, 14, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        '体重趋势',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
                         ),
-                        const Gap(14),
-                        if (weights.isEmpty)
-                          const _ChartEmpty()
-                        else
-                          SizedBox(
-                            height: 220,
-                            child: LineChart(
-                              LineChartData(
-                                minY: minY.toDouble(),
-                                maxY: maxY,
-                                gridData: const FlGridData(show: false),
-                                titlesData: const FlTitlesData(
-                                  leftTitles: AxisTitles(
-                                    sideTitles: SideTitles(
-                                      showTitles: true,
-                                      reservedSize: 32,
-                                    ),
-                                  ),
-                                  bottomTitles: AxisTitles(
-                                    sideTitles: SideTitles(showTitles: false),
-                                  ),
-                                  topTitles: AxisTitles(
-                                    sideTitles: SideTitles(showTitles: false),
-                                  ),
-                                  rightTitles: AxisTitles(
-                                    sideTitles: SideTitles(showTitles: false),
+                      ),
+                      const Gap(14),
+                      if (weights.isEmpty)
+                        const _ChartEmpty()
+                      else
+                        SizedBox(
+                          height: 220,
+                          child: LineChart(
+                            LineChartData(
+                              minY: minY.toDouble(),
+                              maxY: maxY,
+                              gridData: const FlGridData(show: false),
+                              titlesData: const FlTitlesData(
+                                leftTitles: AxisTitles(
+                                  sideTitles: SideTitles(
+                                    showTitles: true,
+                                    reservedSize: 32,
                                   ),
                                 ),
-                                borderData: FlBorderData(show: false),
-                                lineBarsData: [
-                                  LineChartBarData(
-                                    spots: spots,
-                                    isCurved: true,
-                                    color: const Color(0xffff8f4a),
-                                    barWidth: 3,
-                                    dotData: const FlDotData(show: true),
-                                    belowBarData: BarAreaData(
-                                      show: true,
-                                      color: const Color(0xffff8f4a)
-                                          .withValues(alpha: .12),
-                                    ),
-                                  ),
-                                ],
+                                bottomTitles: AxisTitles(
+                                  sideTitles: SideTitles(showTitles: false),
+                                ),
+                                topTitles: AxisTitles(
+                                  sideTitles: SideTitles(showTitles: false),
+                                ),
+                                rightTitles: AxisTitles(
+                                  sideTitles: SideTitles(showTitles: false),
+                                ),
                               ),
+                              borderData: FlBorderData(show: false),
+                              lineBarsData: [
+                                LineChartBarData(
+                                  spots: spots,
+                                  isCurved: true,
+                                  color: const Color(0xffff8f4a),
+                                  barWidth: 3,
+                                  dotData: const FlDotData(show: true),
+                                  belowBarData: BarAreaData(
+                                    show: true,
+                                    color: const Color(0xffff8f4a)
+                                        .withValues(alpha: .12),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        const Gap(12),
-                        Text(
-                          weights.isEmpty
-                              ? '输入体重后会在这里显示趋势。'
-                              : '最近：${(weights.last.value * volumeMultiplier).toStringAsFixed(1)} ${settings.weightUnit.name}',
-                          style: const TextStyle(color: Color(0xff9aa0b2)),
                         ),
-                      ],
-                    ),
+                      const Gap(12),
+                      Text(
+                        weights.isEmpty
+                            ? '输入体重后会在这里显示趋势。'
+                            : '最近：${(weights.last.value * volumeMultiplier).toStringAsFixed(1)} ${settings.weightUnit.name}',
+                        style: const TextStyle(color: Color(0xff9aa0b2)),
+                      ),
+                    ],
                   ),
                 ),
-                const Gap(12),
-                _StatRow(
-                  label: '累计训练量',
-                  value:
-                      '${(totalCompletedVolume(sessions) * volumeMultiplier).toStringAsFixed(0)} ${settings.weightUnit.name}',
+              ),
+              const Gap(12),
+              _StatRow(
+                label: '累计训练量',
+                value:
+                    '${(totalCompletedVolume(sessions) * volumeMultiplier).toStringAsFixed(0)} ${settings.weightUnit.name}',
+              ),
+              _StatRow(label: '完成训练', value: '${sessions.length} 次'),
+              const Gap(12),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 16, 14, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        '个人纪录（PR）',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const Gap(8),
+                      if (records.isEmpty)
+                        const Text(
+                          '完成训练组后会在这里显示每个动作的最高重量。',
+                          semanticsLabel: '暂无个人纪录，完成训练组后显示最高重量',
+                          style: TextStyle(color: Color(0xff9aa0b2)),
+                        )
+                      else
+                        for (final entry in records.entries)
+                          _StatRow(
+                            label: templateNames[entry.key] ?? entry.key,
+                            value:
+                                '${(entry.value * volumeMultiplier).toStringAsFixed(1)} ${settings.weightUnit.name}',
+                          ),
+                    ],
+                  ),
                 ),
-                _StatRow(label: '完成训练', value: '${sessions.length} 次'),
+              ),
+              _StatRow(label: '身体数据', value: '${metrics.length} 条'),
+              if (weights.isNotEmpty) ...[
                 const Gap(12),
                 Card(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 16, 14, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          '个人纪录（PR）',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
+                  child: Column(
+                    children: [
+                      const ListTile(
+                        title: Text('最近体重记录'),
+                        subtitle: Text('点按记录可编辑或删除'),
+                      ),
+                      for (final metric in weights.reversed.take(5))
+                        ListTile(
+                          dense: true,
+                          title: Text(
+                            '${(metric.value * volumeMultiplier).toStringAsFixed(1)} ${settings.weightUnit.name}',
                           ),
+                          subtitle: Text(
+                            DateFormat('yyyy年MM月dd日')
+                                .format(metric.measuredAt.toLocal()),
+                          ),
+                          onTap: () =>
+                              _showMetricEditor(context, ref, existing: metric),
                         ),
-                        const Gap(8),
-                        if (records.isEmpty)
-                          const Text(
-                            '完成训练组后会在这里显示每个动作的最高重量。',
-                            semanticsLabel: '暂无个人纪录，完成训练组后显示最高重量',
-                            style: TextStyle(color: Color(0xff9aa0b2)),
-                          )
-                        else
-                          for (final entry in records.entries)
-                            _StatRow(
-                              label: templateNames[entry.key] ?? entry.key,
-                              value:
-                                  '${(entry.value * volumeMultiplier).toStringAsFixed(1)} ${settings.weightUnit.name}',
-                            ),
-                      ],
-                    ),
+                    ],
                   ),
                 ),
-                _StatRow(label: '身体数据', value: '${metrics.length} 条'),
-                if (weights.isNotEmpty) ...[
-                  const Gap(12),
-                  Card(
-                    child: Column(
-                      children: [
-                        const ListTile(
-                          title: Text('最近体重记录'),
-                          subtitle: Text('点按记录可编辑或删除'),
-                        ),
-                        for (final metric in weights.reversed.take(5))
-                          ListTile(
-                            dense: true,
-                            title: Text(
-                              '${(metric.value * volumeMultiplier).toStringAsFixed(1)} ${settings.weightUnit.name}',
-                            ),
-                            subtitle: Text(
-                              DateFormat('yyyy年MM月dd日')
-                                  .format(metric.measuredAt.toLocal()),
-                            ),
-                            onTap: () => _showMetricEditor(
-                              context,
-                              ref,
-                              existing: metric,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ]),
-            ),
+              ],
+            ]),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -1513,10 +2128,11 @@ Future<void> _showTemplateEditor(
   final sets = TextEditingController(text: '${existing?.defaultSets ?? 3}');
   final reps = TextEditingController(text: '${existing?.defaultReps ?? 10}');
   final equipment = TextEditingController(text: existing?.equipment ?? '');
-  var category = existing?.category ?? 'strength';
+  var category = normalizeExerciseCategory(existing?.category);
   final selectedMuscles = <String>{
-    ...(existing?.targetMuscleIds ?? const ['pectorals']),
+    ...uniqueNonEmptyIds(existing?.targetMuscleIds ?? const ['pectorals']),
   };
+  if (selectedMuscles.isEmpty) selectedMuscles.add('pectorals');
   final result = await showDialog<ExerciseTemplate>(
     context: context,
     builder: (context) => StatefulBuilder(
@@ -1663,6 +2279,12 @@ Future<void> _showTemplateEditor(
   }
 }
 
+Future<List<ExerciseTemplate>> _readExerciseTemplates(WidgetRef ref) async {
+  final current = ref.read(exerciseTemplatesProvider).valueOrNull;
+  if (current != null) return current;
+  return ref.read(exerciseTemplatesProvider.future);
+}
+
 class _WorkoutSetDraft {
   _WorkoutSetDraft({
     required this.id,
@@ -1713,9 +2335,10 @@ Future<void> _showWorkoutEditor(
   WidgetRef ref, {
   WorkoutSession? existing,
 }) async {
-  final templates =
-      ref.read(exerciseTemplatesProvider).valueOrNull ??
-      const <ExerciseTemplate>[];
+  final templates = uniqueExerciseTemplatesById(
+    await _readExerciseTemplates(ref),
+  );
+  if (!context.mounted) return;
   if (templates.isEmpty) {
     await _showTemplateEditor(context, ref);
     return;
@@ -1765,18 +2388,24 @@ Future<void> _showWorkoutEditor(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                DropdownButtonFormField<ExerciseTemplate>(
-                  initialValue: selected,
+                DropdownButtonFormField<String>(
+                  initialValue: selected.id,
                   decoration: const InputDecoration(labelText: '动作'),
                   items: [
                     for (final template in templates)
-                      DropdownMenuItem(
-                        value: template,
-                        child: Text(template.name),
+                      DropdownMenuItem<String>(
+                        value: template.id,
+                        child: Text(localizedExerciseName(template.name)),
                       ),
                   ],
                   onChanged: (value) {
-                    if (value != null) setState(() => selected = value);
+                    if (value != null) {
+                      setState(
+                        () => selected = templates.firstWhere(
+                          (template) => template.id == value,
+                        ),
+                      );
+                    }
                   },
                 ),
                 const Gap(8),
@@ -2059,6 +2688,9 @@ Future<void> _exportData(
       ref.read(workoutSessionsProvider).valueOrNull ?? const <WorkoutSession>[];
   final metrics =
       ref.read(bodyMetricsProvider).valueOrNull ?? const <BodyMetric>[];
+  final routines =
+      ref.read(workoutRoutineTemplatesProvider).valueOrNull ??
+      const <WorkoutRoutineTemplate>[];
   final settings =
       ref.read(appSettingsProvider).valueOrNull ?? AppSettings.defaults;
   final content = asCsv
@@ -2068,6 +2700,7 @@ Future<void> _exportData(
             templates: templates,
             sessions: sessions,
             metrics: metrics,
+            workoutRoutineTemplates: routines,
             settings: settings.toJson(),
           ),
         );
@@ -2182,16 +2815,18 @@ Future<void> _importJson(BuildContext context, WidgetRef ref) async {
           templates: bundle.exerciseTemplates,
           sessions: bundle.workoutSessions,
           metrics: bundle.bodyMetrics,
+          workoutRoutineTemplates: bundle.workoutRoutineTemplates,
         );
     ref.invalidate(exerciseTemplatesProvider);
     ref.invalidate(workoutSessionsProvider);
+    ref.invalidate(workoutRoutineTemplatesProvider);
     ref.invalidate(bodyMetricsProvider);
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             settingsRestored
-                ? '已导入 ${bundle.exerciseTemplates.length} 个动作、${bundle.workoutSessions.length} 次训练和 ${bundle.bodyMetrics.length} 条身体数据。'
+                ? '已导入 ${bundle.exerciseTemplates.length} 个动作、${bundle.workoutSessions.length} 次训练、${bundle.workoutRoutineTemplates.length} 个训练模板和 ${bundle.bodyMetrics.length} 条身体数据。'
                 : '数据已导入，但设置写入失败；请检查权限后重试。',
           ),
         ),

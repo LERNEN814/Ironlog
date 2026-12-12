@@ -16,7 +16,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$BackupBundle {
 
- int get backupVersion; DateTime get exportedAt; Map<String, dynamic> get settings; List<ExerciseTemplate> get exerciseTemplates; List<WorkoutSession> get workoutSessions; List<BodyMetric> get bodyMetrics;
+ int get backupVersion; DateTime get exportedAt; Map<String, dynamic> get settings; List<ExerciseTemplate> get exerciseTemplates; List<WorkoutSession> get workoutSessions; List<BodyMetric> get bodyMetrics; List<WorkoutRoutineTemplate> get workoutRoutineTemplates;
 /// Create a copy of BackupBundle
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -30,20 +30,20 @@ $BackupBundleCopyWith<BackupBundle> get copyWith => _$BackupBundleCopyWithImpl<B
 @override
 bool operator ==(Object other) {
   final _this = this as BackupBundle;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is BackupBundle&&(identical(other.backupVersion, _this.backupVersion) || other.backupVersion == _this.backupVersion)&&(identical(other.exportedAt, _this.exportedAt) || other.exportedAt == _this.exportedAt)&&const DeepCollectionEquality().equals(other.settings, _this.settings)&&const DeepCollectionEquality().equals(other.exerciseTemplates, _this.exerciseTemplates)&&const DeepCollectionEquality().equals(other.workoutSessions, _this.workoutSessions)&&const DeepCollectionEquality().equals(other.bodyMetrics, _this.bodyMetrics));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is BackupBundle&&(identical(other.backupVersion, _this.backupVersion) || other.backupVersion == _this.backupVersion)&&(identical(other.exportedAt, _this.exportedAt) || other.exportedAt == _this.exportedAt)&&const DeepCollectionEquality().equals(other.settings, _this.settings)&&const DeepCollectionEquality().equals(other.exerciseTemplates, _this.exerciseTemplates)&&const DeepCollectionEquality().equals(other.workoutSessions, _this.workoutSessions)&&const DeepCollectionEquality().equals(other.bodyMetrics, _this.bodyMetrics)&&const DeepCollectionEquality().equals(other.workoutRoutineTemplates, _this.workoutRoutineTemplates));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as BackupBundle;
-  return Object.hash(runtimeType,_this.backupVersion,_this.exportedAt,const DeepCollectionEquality().hash(_this.settings),const DeepCollectionEquality().hash(_this.exerciseTemplates),const DeepCollectionEquality().hash(_this.workoutSessions),const DeepCollectionEquality().hash(_this.bodyMetrics));
+  return Object.hash(runtimeType,_this.backupVersion,_this.exportedAt,const DeepCollectionEquality().hash(_this.settings),const DeepCollectionEquality().hash(_this.exerciseTemplates),const DeepCollectionEquality().hash(_this.workoutSessions),const DeepCollectionEquality().hash(_this.bodyMetrics),const DeepCollectionEquality().hash(_this.workoutRoutineTemplates));
 }
 
 @override
 String toString() {
   final _this = this as BackupBundle;
-  return 'BackupBundle(backupVersion: ${_this.backupVersion}, exportedAt: ${_this.exportedAt}, settings: ${_this.settings}, exerciseTemplates: ${_this.exerciseTemplates}, workoutSessions: ${_this.workoutSessions}, bodyMetrics: ${_this.bodyMetrics})';
+  return 'BackupBundle(backupVersion: ${_this.backupVersion}, exportedAt: ${_this.exportedAt}, settings: ${_this.settings}, exerciseTemplates: ${_this.exerciseTemplates}, workoutSessions: ${_this.workoutSessions}, bodyMetrics: ${_this.bodyMetrics}, workoutRoutineTemplates: ${_this.workoutRoutineTemplates})';
 }
 
 
@@ -54,7 +54,7 @@ abstract mixin class $BackupBundleCopyWith<$Res>  {
   factory $BackupBundleCopyWith(BackupBundle value, $Res Function(BackupBundle) _then) = _$BackupBundleCopyWithImpl;
 @useResult
 $Res call({
- int backupVersion, DateTime exportedAt, Map<String, dynamic> settings, List<ExerciseTemplate> exerciseTemplates, List<WorkoutSession> workoutSessions, List<BodyMetric> bodyMetrics
+ int backupVersion, DateTime exportedAt, Map<String, dynamic> settings, List<ExerciseTemplate> exerciseTemplates, List<WorkoutSession> workoutSessions, List<BodyMetric> bodyMetrics, List<WorkoutRoutineTemplate> workoutRoutineTemplates
 });
 
 
@@ -71,7 +71,7 @@ class _$BackupBundleCopyWithImpl<$Res>
 
 /// Create a copy of BackupBundle
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? backupVersion = null,Object? exportedAt = null,Object? settings = null,Object? exerciseTemplates = null,Object? workoutSessions = null,Object? bodyMetrics = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? backupVersion = null,Object? exportedAt = null,Object? settings = null,Object? exerciseTemplates = null,Object? workoutSessions = null,Object? bodyMetrics = null,Object? workoutRoutineTemplates = null,}) {
   return _then(BackupBundle(
 backupVersion: null == backupVersion ? _self.backupVersion : backupVersion // ignore: cast_nullable_to_non_nullable
 as int,exportedAt: null == exportedAt ? _self.exportedAt : exportedAt // ignore: cast_nullable_to_non_nullable
@@ -79,7 +79,8 @@ as DateTime,settings: null == settings ? _self.settings : settings // ignore: ca
 as Map<String, dynamic>,exerciseTemplates: null == exerciseTemplates ? _self.exerciseTemplates : exerciseTemplates // ignore: cast_nullable_to_non_nullable
 as List<ExerciseTemplate>,workoutSessions: null == workoutSessions ? _self.workoutSessions : workoutSessions // ignore: cast_nullable_to_non_nullable
 as List<WorkoutSession>,bodyMetrics: null == bodyMetrics ? _self.bodyMetrics : bodyMetrics // ignore: cast_nullable_to_non_nullable
-as List<BodyMetric>,
+as List<BodyMetric>,workoutRoutineTemplates: null == workoutRoutineTemplates ? _self.workoutRoutineTemplates : workoutRoutineTemplates // ignore: cast_nullable_to_non_nullable
+as List<WorkoutRoutineTemplate>,
   ));
 }
 
@@ -164,10 +165,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int backupVersion,  DateTime exportedAt,  Map<String, dynamic> settings,  List<ExerciseTemplate> exerciseTemplates,  List<WorkoutSession> workoutSessions,  List<BodyMetric> bodyMetrics)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int backupVersion,  DateTime exportedAt,  Map<String, dynamic> settings,  List<ExerciseTemplate> exerciseTemplates,  List<WorkoutSession> workoutSessions,  List<BodyMetric> bodyMetrics,  List<WorkoutRoutineTemplate> workoutRoutineTemplates)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _BackupBundle() when $default != null:
-return $default(_that.backupVersion,_that.exportedAt,_that.settings,_that.exerciseTemplates,_that.workoutSessions,_that.bodyMetrics);case _:
+return $default(_that.backupVersion,_that.exportedAt,_that.settings,_that.exerciseTemplates,_that.workoutSessions,_that.bodyMetrics,_that.workoutRoutineTemplates);case _:
   return orElse();
 
 }
@@ -185,10 +186,10 @@ return $default(_that.backupVersion,_that.exportedAt,_that.settings,_that.exerci
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int backupVersion,  DateTime exportedAt,  Map<String, dynamic> settings,  List<ExerciseTemplate> exerciseTemplates,  List<WorkoutSession> workoutSessions,  List<BodyMetric> bodyMetrics)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int backupVersion,  DateTime exportedAt,  Map<String, dynamic> settings,  List<ExerciseTemplate> exerciseTemplates,  List<WorkoutSession> workoutSessions,  List<BodyMetric> bodyMetrics,  List<WorkoutRoutineTemplate> workoutRoutineTemplates)  $default,) {final _that = this;
 switch (_that) {
 case _BackupBundle():
-return $default(_that.backupVersion,_that.exportedAt,_that.settings,_that.exerciseTemplates,_that.workoutSessions,_that.bodyMetrics);case _:
+return $default(_that.backupVersion,_that.exportedAt,_that.settings,_that.exerciseTemplates,_that.workoutSessions,_that.bodyMetrics,_that.workoutRoutineTemplates);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -205,10 +206,10 @@ return $default(_that.backupVersion,_that.exportedAt,_that.settings,_that.exerci
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int backupVersion,  DateTime exportedAt,  Map<String, dynamic> settings,  List<ExerciseTemplate> exerciseTemplates,  List<WorkoutSession> workoutSessions,  List<BodyMetric> bodyMetrics)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int backupVersion,  DateTime exportedAt,  Map<String, dynamic> settings,  List<ExerciseTemplate> exerciseTemplates,  List<WorkoutSession> workoutSessions,  List<BodyMetric> bodyMetrics,  List<WorkoutRoutineTemplate> workoutRoutineTemplates)?  $default,) {final _that = this;
 switch (_that) {
 case _BackupBundle() when $default != null:
-return $default(_that.backupVersion,_that.exportedAt,_that.settings,_that.exerciseTemplates,_that.workoutSessions,_that.bodyMetrics);case _:
+return $default(_that.backupVersion,_that.exportedAt,_that.settings,_that.exerciseTemplates,_that.workoutSessions,_that.bodyMetrics,_that.workoutRoutineTemplates);case _:
   return null;
 
 }
@@ -220,7 +221,7 @@ return $default(_that.backupVersion,_that.exportedAt,_that.settings,_that.exerci
 @JsonSerializable()
 
 class _BackupBundle extends BackupBundle {
-  const _BackupBundle({this.backupVersion = 1, required this.exportedAt,  Map<String, dynamic> settings = const <String, dynamic>{},  List<ExerciseTemplate> exerciseTemplates = const <ExerciseTemplate>[],  List<WorkoutSession> workoutSessions = const <WorkoutSession>[],  List<BodyMetric> bodyMetrics = const <BodyMetric>[]}): _settings = settings,_exerciseTemplates = exerciseTemplates,_workoutSessions = workoutSessions,_bodyMetrics = bodyMetrics,super._();
+  const _BackupBundle({this.backupVersion = 1, required this.exportedAt,  Map<String, dynamic> settings = const <String, dynamic>{},  List<ExerciseTemplate> exerciseTemplates = const <ExerciseTemplate>[],  List<WorkoutSession> workoutSessions = const <WorkoutSession>[],  List<BodyMetric> bodyMetrics = const <BodyMetric>[],  List<WorkoutRoutineTemplate> workoutRoutineTemplates = const <WorkoutRoutineTemplate>[]}): _settings = settings,_exerciseTemplates = exerciseTemplates,_workoutSessions = workoutSessions,_bodyMetrics = bodyMetrics,_workoutRoutineTemplates = workoutRoutineTemplates,super._();
   factory _BackupBundle.fromJson(Map<String, dynamic> json) => _$BackupBundleFromJson(json);
 
 @override@JsonKey() final  int backupVersion;
@@ -253,6 +254,13 @@ class _BackupBundle extends BackupBundle {
   return EqualUnmodifiableListView(_bodyMetrics);
 }
 
+ final  List<WorkoutRoutineTemplate> _workoutRoutineTemplates;
+@override@JsonKey() List<WorkoutRoutineTemplate> get workoutRoutineTemplates {
+  if (_workoutRoutineTemplates is EqualUnmodifiableListView) return _workoutRoutineTemplates;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_workoutRoutineTemplates);
+}
+
 
 /// Create a copy of BackupBundle
 /// with the given fields replaced by the non-null parameter values.
@@ -267,18 +275,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _BackupBundle&&(identical(other.backupVersion, backupVersion) || other.backupVersion == backupVersion)&&(identical(other.exportedAt, exportedAt) || other.exportedAt == exportedAt)&&const DeepCollectionEquality().equals(other.settings, _settings)&&const DeepCollectionEquality().equals(other.exerciseTemplates, _exerciseTemplates)&&const DeepCollectionEquality().equals(other.workoutSessions, _workoutSessions)&&const DeepCollectionEquality().equals(other.bodyMetrics, _bodyMetrics));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _BackupBundle&&(identical(other.backupVersion, backupVersion) || other.backupVersion == backupVersion)&&(identical(other.exportedAt, exportedAt) || other.exportedAt == exportedAt)&&const DeepCollectionEquality().equals(other.settings, _settings)&&const DeepCollectionEquality().equals(other.exerciseTemplates, _exerciseTemplates)&&const DeepCollectionEquality().equals(other.workoutSessions, _workoutSessions)&&const DeepCollectionEquality().equals(other.bodyMetrics, _bodyMetrics)&&const DeepCollectionEquality().equals(other.workoutRoutineTemplates, _workoutRoutineTemplates));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,backupVersion,exportedAt,const DeepCollectionEquality().hash(_settings),const DeepCollectionEquality().hash(_exerciseTemplates),const DeepCollectionEquality().hash(_workoutSessions),const DeepCollectionEquality().hash(_bodyMetrics));
+    return Object.hash(runtimeType,backupVersion,exportedAt,const DeepCollectionEquality().hash(_settings),const DeepCollectionEquality().hash(_exerciseTemplates),const DeepCollectionEquality().hash(_workoutSessions),const DeepCollectionEquality().hash(_bodyMetrics),const DeepCollectionEquality().hash(_workoutRoutineTemplates));
 }
 
 @override
 String toString() {
-    return 'BackupBundle(backupVersion: $backupVersion, exportedAt: $exportedAt, settings: $settings, exerciseTemplates: $exerciseTemplates, workoutSessions: $workoutSessions, bodyMetrics: $bodyMetrics)';
+    return 'BackupBundle(backupVersion: $backupVersion, exportedAt: $exportedAt, settings: $settings, exerciseTemplates: $exerciseTemplates, workoutSessions: $workoutSessions, bodyMetrics: $bodyMetrics, workoutRoutineTemplates: $workoutRoutineTemplates)';
 }
 
 
@@ -289,7 +297,7 @@ abstract mixin class _$BackupBundleCopyWith<$Res> implements $BackupBundleCopyWi
   factory _$BackupBundleCopyWith(_BackupBundle value, $Res Function(_BackupBundle) _then) = __$BackupBundleCopyWithImpl;
 @override @useResult
 $Res call({
- int backupVersion, DateTime exportedAt, Map<String, dynamic> settings, List<ExerciseTemplate> exerciseTemplates, List<WorkoutSession> workoutSessions, List<BodyMetric> bodyMetrics
+ int backupVersion, DateTime exportedAt, Map<String, dynamic> settings, List<ExerciseTemplate> exerciseTemplates, List<WorkoutSession> workoutSessions, List<BodyMetric> bodyMetrics, List<WorkoutRoutineTemplate> workoutRoutineTemplates
 });
 
 
@@ -306,7 +314,7 @@ class __$BackupBundleCopyWithImpl<$Res>
 
 /// Create a copy of BackupBundle
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? backupVersion = null,Object? exportedAt = null,Object? settings = null,Object? exerciseTemplates = null,Object? workoutSessions = null,Object? bodyMetrics = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? backupVersion = null,Object? exportedAt = null,Object? settings = null,Object? exerciseTemplates = null,Object? workoutSessions = null,Object? bodyMetrics = null,Object? workoutRoutineTemplates = null,}) {
   return _then(_BackupBundle(
 backupVersion: null == backupVersion ? _self.backupVersion : backupVersion // ignore: cast_nullable_to_non_nullable
 as int,exportedAt: null == exportedAt ? _self.exportedAt : exportedAt // ignore: cast_nullable_to_non_nullable
@@ -314,7 +322,8 @@ as DateTime,settings: null == settings ? _self._settings : settings // ignore: c
 as Map<String, dynamic>,exerciseTemplates: null == exerciseTemplates ? _self._exerciseTemplates : exerciseTemplates // ignore: cast_nullable_to_non_nullable
 as List<ExerciseTemplate>,workoutSessions: null == workoutSessions ? _self._workoutSessions : workoutSessions // ignore: cast_nullable_to_non_nullable
 as List<WorkoutSession>,bodyMetrics: null == bodyMetrics ? _self._bodyMetrics : bodyMetrics // ignore: cast_nullable_to_non_nullable
-as List<BodyMetric>,
+as List<BodyMetric>,workoutRoutineTemplates: null == workoutRoutineTemplates ? _self._workoutRoutineTemplates : workoutRoutineTemplates // ignore: cast_nullable_to_non_nullable
+as List<WorkoutRoutineTemplate>,
   ));
 }
 

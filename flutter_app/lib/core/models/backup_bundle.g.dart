@@ -28,6 +28,14 @@ _BackupBundle _$BackupBundleFromJson(Map<String, dynamic> json) =>
               ?.map((e) => BodyMetric.fromJson(e as Map<String, dynamic>))
               .toList() ??
           const <BodyMetric>[],
+      workoutRoutineTemplates:
+          (json['workoutRoutineTemplates'] as List<dynamic>?)
+              ?.map(
+                (e) =>
+                    WorkoutRoutineTemplate.fromJson(e as Map<String, dynamic>),
+              )
+              .toList() ??
+          const <WorkoutRoutineTemplate>[],
     );
 
 Map<String, dynamic> _$BackupBundleToJson(
@@ -41,4 +49,7 @@ Map<String, dynamic> _$BackupBundleToJson(
       .toList(),
   'workoutSessions': instance.workoutSessions.map((e) => e.toJson()).toList(),
   'bodyMetrics': instance.bodyMetrics.map((e) => e.toJson()).toList(),
+  'workoutRoutineTemplates': instance.workoutRoutineTemplates
+      .map((e) => e.toJson())
+      .toList(),
 };

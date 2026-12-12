@@ -11,6 +11,7 @@ import 'package:ironlog/core/models/exercise_set.dart';
 import 'package:ironlog/core/models/exercise_template.dart';
 import 'package:ironlog/core/models/muscle_heat_score.dart';
 import 'package:ironlog/core/models/workout_session.dart';
+import 'package:ironlog/core/models/workout_routine_template.dart';
 import 'package:ironlog/core/providers/repository_providers.dart';
 import 'package:ironlog/core/storage/json_store.dart';
 import 'package:ironlog/core/storage/repositories.dart';
@@ -24,6 +25,22 @@ void main() {
     id: 'bench-press',
     name: '卧推',
     targetMuscleIds: const ['pectorals', 'triceps'],
+    createdAt: now,
+    updatedAt: now,
+  );
+
+  WorkoutRoutineTemplate routine() => WorkoutRoutineTemplate(
+    id: 'routine-push',
+    name: '推日',
+    sourceSessionId: 'session-source',
+    exercises: [
+      WorkoutRoutineExercise(
+        exerciseSnapshot: template(),
+        defaultSets: 4,
+        defaultReps: 8,
+        defaultWeight: 62.5,
+      ),
+    ],
     createdAt: now,
     updatedAt: now,
   );
@@ -56,6 +73,7 @@ void main() {
       exerciseTemplates: [template()],
       workoutSessions: [session],
       bodyMetrics: [metric],
+      workoutRoutineTemplates: [routine()],
       settings: const {'weightUnit': 'kg'},
     );
 
@@ -63,9 +81,22 @@ void main() {
     expect(WorkoutSession.fromJson(session.toJson()), session);
     expect(BodyMetric.fromJson(metric.toJson()), metric);
     expect(BackupBundle.fromJson(backup.toJson()), backup);
+    expect(WorkoutRoutineTemplate.fromJson(routine().toJson()), routine());
     expect(session.totalVolume, 480);
     expect(set.hasValidInput, isTrue);
     expect(metric.hasValidInput, isTrue);
+  });
+
+  test('legacy backups without routines remain readable', () {
+    final legacy = BackupBundle.fromJson({
+      'backupVersion': 1,
+      'exportedAt': now.toIso8601String(),
+      'settings': <String, dynamic>{},
+      'exerciseTemplates': <Map<String, dynamic>>[],
+      'workoutSessions': <Map<String, dynamic>>[],
+      'bodyMetrics': <Map<String, dynamic>>[],
+    });
+    expect(legacy.workoutRoutineTemplates, isEmpty);
   });
 
   test(
@@ -121,6 +152,29 @@ void main() {
     ]);
   });
 
+  test('routine repository and notifier persist routine snapshots', () async {
+    final repositories = FitnessRepositories.inMemory();
+    final container = ProviderContainer(
+      overrides: [fitnessRepositoriesProvider.overrideWithValue(repositories)],
+    );
+    addTearDown(container.dispose);
+
+    expect(
+      await container.read(workoutRoutineTemplatesProvider.future),
+      isEmpty,
+    );
+    await container
+        .read(workoutRoutineTemplatesProvider.notifier)
+        .save(routine());
+    expect(container.read(workoutRoutineTemplatesProvider).requireValue, [
+      routine(),
+    ]);
+    expect(
+      await repositories.workoutRoutineTemplates.getById('routine-push'),
+      routine(),
+    );
+  });
+
   test(
     'backup replacement restores all repositories when a later write fails',
     () async {
@@ -140,10 +194,12 @@ void main() {
         templates: const [],
         sessions: const [],
         metrics: const [],
+        workoutRoutineTemplates: [routine()],
       );
       expect(await repositories.exerciseTemplates.list(), isEmpty);
       expect(await repositories.workoutSessions.list(), isEmpty);
       expect(await repositories.bodyMetrics.list(), isEmpty);
+      expect(await repositories.workoutRoutineTemplates.list(), [routine()]);
     },
   );
 
@@ -162,6 +218,7 @@ void main() {
         path: directory.path,
       );
       await repositories.exerciseTemplates.save(template());
+      await repositories.workoutRoutineTemplates.save(routine());
       expect(
         await repositories.exerciseTemplates.getById('bench-press'),
         template(),
@@ -172,6 +229,10 @@ void main() {
       expect(
         await reopened.exerciseTemplates.getById('bench-press'),
         template(),
+      );
+      expect(
+        await reopened.workoutRoutineTemplates.getById('routine-push'),
+        routine(),
       );
     },
   );

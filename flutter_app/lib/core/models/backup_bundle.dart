@@ -3,6 +3,7 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import 'body_metric.dart';
 import 'exercise_template.dart';
 import 'workout_session.dart';
+import 'workout_routine_template.dart';
 
 part 'backup_bundle.freezed.dart';
 part 'backup_bundle.g.dart';
@@ -17,6 +18,8 @@ abstract class BackupBundle with _$BackupBundle {
     @Default(<ExerciseTemplate>[]) List<ExerciseTemplate> exerciseTemplates,
     @Default(<WorkoutSession>[]) List<WorkoutSession> workoutSessions,
     @Default(<BodyMetric>[]) List<BodyMetric> bodyMetrics,
+    @Default(<WorkoutRoutineTemplate>[])
+    List<WorkoutRoutineTemplate> workoutRoutineTemplates,
   }) = _BackupBundle;
 
   const BackupBundle._();

@@ -14,6 +14,8 @@ abstract class WorkoutSession with _$WorkoutSession {
     String? templateId,
     String? notes,
     @Default(<ExerciseSet>[]) List<ExerciseSet> sets,
+    @Default(<String>[]) List<String> exerciseOrder,
+    @Default('completed') String status,
     @Default(1) int schemaVersion,
   }) = _WorkoutSession;
 
@@ -22,7 +24,15 @@ abstract class WorkoutSession with _$WorkoutSession {
   factory WorkoutSession.fromJson(Map<String, dynamic> json) =>
       _$WorkoutSessionFromJson(json);
 
-  bool get isCompleted => endedAt != null;
+  /// A completed session is an immutable historical result, even if a
+  /// legacy record happens to have a missing end timestamp.
+  bool get isCompleted =>
+      status == 'completed' ||
+      (endedAt != null && status != 'active' && status != 'paused');
+
+  bool get isPaused => status == 'paused';
+
+  bool get isInProgress => status == 'active';
 
   double get totalVolume => sets
       .where((set) => set.completed)
