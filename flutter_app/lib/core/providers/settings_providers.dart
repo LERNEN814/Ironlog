@@ -54,6 +54,68 @@ class AppSettingsNotifier extends AsyncNotifier<AppSettings> {
   ) async =>
       _save(current.copyWith(templateOrder: List<String>.unmodifiable(order)));
 
+  Future<bool> setDefaultRestSeconds(AppSettings current, int seconds) async =>
+      _save(
+        current.copyWith(
+          defaultRestSeconds: seconds.clamp(
+            AppSettings.minRestSeconds,
+            AppSettings.maxRestSeconds,
+          ),
+        ),
+      );
+
+  Future<bool> setRestAlertMode(
+    AppSettings current,
+    RestAlertMode mode,
+  ) async => _save(current.copyWith(restAlertMode: mode));
+
+  Future<bool> setRestVibrationEnabled(
+    AppSettings current,
+    bool enabled,
+  ) async => _save(current.copyWith(restVibrationEnabled: enabled));
+
+  Future<bool> togglePinnedExercise(
+    AppSettings current,
+    String exerciseId,
+  ) async {
+    final trimmed = exerciseId.trim();
+    if (trimmed.isEmpty) return true;
+    final next = List<String>.from(current.pinnedExerciseIds);
+    if (next.contains(trimmed)) {
+      next.remove(trimmed);
+    } else {
+      next.add(trimmed);
+    }
+    return _save(
+      current.copyWith(pinnedExerciseIds: List<String>.unmodifiable(next)),
+    );
+  }
+
+  Future<bool> setExerciseRestSeconds(
+    AppSettings current,
+    String exerciseId,
+    int? seconds,
+  ) async {
+    final trimmed = exerciseId.trim();
+    if (trimmed.isEmpty) return true;
+    final next = Map<String, int>.from(current.exerciseRestSeconds);
+    if (seconds == null) {
+      next.remove(trimmed);
+    } else {
+      next[trimmed] = seconds.clamp(
+        AppSettings.minRestSeconds,
+        AppSettings.maxRestSeconds,
+      );
+    }
+    return _save(
+      current.copyWith(
+        exerciseRestSeconds: next.isEmpty
+            ? const <String, int>{}
+            : Map<String, int>.unmodifiable(next),
+      ),
+    );
+  }
+
   Future<bool> restore(AppSettings settings) => _save(settings);
 
   Future<bool> _save(AppSettings next) async {

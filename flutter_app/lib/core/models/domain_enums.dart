@@ -35,3 +35,29 @@ enum HeatmapSide {
   @JsonValue('bilateral')
   bilateral,
 }
+
+/// Categorizes a logged set for analytics and UI badges.
+@JsonEnum()
+enum SetType {
+  @JsonValue('working')
+  working,
+  @JsonValue('warmup')
+  warmup,
+  @JsonValue('drop')
+  drop,
+  @JsonValue('failure')
+  failure,
+}
+
+/// Controls how rest timer completion cues are routed to audio/haptics.
+@JsonEnum()
+enum RestAlertMode {
+  @JsonValue('headphoneOnly')
+  headphoneOnly,
+  @JsonValue('mediaAuto')
+  mediaAuto,
+  @JsonValue('vibrateOnly')
+  vibrateOnly,
+  @JsonValue('silent')
+  silent,
+}

@@ -15,6 +15,7 @@ abstract class ExerciseSet with _$ExerciseSet {
     required double weight,
     @Default(WeightUnit.kg) WeightUnit unit,
     double? rpe,
+    @Default(SetType.working) SetType setType,
     @Default(false) bool completed,
     String? note,
   }) = _ExerciseSet;

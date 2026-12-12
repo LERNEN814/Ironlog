@@ -26,7 +26,9 @@ _WorkoutSession _$WorkoutSessionFromJson(Map<String, dynamic> json) =>
               .toList() ??
           const <String>[],
       status: json['status'] as String? ?? 'completed',
-      schemaVersion: (json['schemaVersion'] as num?)?.toInt() ?? 1,
+      sleepQuality: (json['sleepQuality'] as num?)?.toInt(),
+      energyLevel: (json['energyLevel'] as num?)?.toInt(),
+      schemaVersion: (json['schemaVersion'] as num?)?.toInt() ?? 2,
     );
 
 Map<String, dynamic> _$WorkoutSessionToJson(_WorkoutSession instance) =>
@@ -39,5 +41,7 @@ Map<String, dynamic> _$WorkoutSessionToJson(_WorkoutSession instance) =>
       'sets': instance.sets.map((e) => e.toJson()).toList(),
       'exerciseOrder': instance.exerciseOrder,
       'status': instance.status,
+      'sleepQuality': instance.sleepQuality,
+      'energyLevel': instance.energyLevel,
       'schemaVersion': instance.schemaVersion,
     };

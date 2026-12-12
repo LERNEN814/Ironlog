@@ -10,14 +10,28 @@ class AppSettings {
     this.remindersEnabled = false,
     this.defaultTemplateId,
     this.templateOrder = const <String>[],
-    this.themeMode = 'dark',
+    this.themeMode = 'system',
+    this.defaultRestSeconds = defaultRestDurationSeconds,
+    this.restAlertMode = RestAlertMode.headphoneOnly,
+    this.restVibrationEnabled = true,
+    this.pinnedExerciseIds = const <String>[],
+    this.exerciseRestSeconds = const <String, int>{},
   });
+
+  static const int minRestSeconds = 30;
+  static const int maxRestSeconds = 600;
+  static const int defaultRestDurationSeconds = 90;
 
   final WeightUnit weightUnit;
   final bool remindersEnabled;
   final String? defaultTemplateId;
   final List<String> templateOrder;
   final String themeMode;
+  final int defaultRestSeconds;
+  final RestAlertMode restAlertMode;
+  final bool restVibrationEnabled;
+  final List<String> pinnedExerciseIds;
+  final Map<String, int> exerciseRestSeconds;
 
   static const defaults = AppSettings();
 
@@ -28,6 +42,11 @@ class AppSettings {
     bool clearDefaultTemplate = false,
     List<String>? templateOrder,
     String? themeMode,
+    int? defaultRestSeconds,
+    RestAlertMode? restAlertMode,
+    bool? restVibrationEnabled,
+    List<String>? pinnedExerciseIds,
+    Map<String, int>? exerciseRestSeconds,
   }) => AppSettings(
     weightUnit: weightUnit ?? this.weightUnit,
     remindersEnabled: remindersEnabled ?? this.remindersEnabled,
@@ -36,6 +55,13 @@ class AppSettings {
         : (defaultTemplateId ?? this.defaultTemplateId),
     templateOrder: templateOrder ?? this.templateOrder,
     themeMode: themeMode ?? this.themeMode,
+    defaultRestSeconds: defaultRestSeconds != null
+        ? defaultRestSeconds.clamp(minRestSeconds, maxRestSeconds)
+        : this.defaultRestSeconds,
+    restAlertMode: restAlertMode ?? this.restAlertMode,
+    restVibrationEnabled: restVibrationEnabled ?? this.restVibrationEnabled,
+    pinnedExerciseIds: pinnedExerciseIds ?? this.pinnedExerciseIds,
+    exerciseRestSeconds: exerciseRestSeconds ?? this.exerciseRestSeconds,
   );
 
   Map<String, Object?> toJson() => {
@@ -44,6 +70,11 @@ class AppSettings {
     'defaultTemplateId': defaultTemplateId,
     'templateOrder': templateOrder,
     'themeMode': themeMode,
+    'defaultRestSeconds': defaultRestSeconds,
+    'restAlertMode': restAlertMode.name,
+    'restVibrationEnabled': restVibrationEnabled,
+    'pinnedExerciseIds': pinnedExerciseIds,
+    'exerciseRestSeconds': exerciseRestSeconds,
   };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -54,9 +85,33 @@ class AppSettings {
     );
     final rawTemplate = json['defaultTemplateId'];
     final rawOrder = json['templateOrder'];
-    final templateOrder = rawOrder is List
-        ? rawOrder.whereType<String>().where((id) => id.isNotEmpty).toList()
-        : const <String>[];
+    final templateOrder = _parseNonEmptyStrings(rawOrder);
+    final rawRest = json['defaultRestSeconds'];
+    final defaultRestSeconds = rawRest is num
+        ? rawRest.toInt().clamp(minRestSeconds, maxRestSeconds)
+        : defaultRestDurationSeconds;
+    final rawAlertMode = json['restAlertMode'];
+    final restAlertMode = RestAlertMode.values.firstWhere(
+      (value) => value.name == rawAlertMode,
+      orElse: () => RestAlertMode.headphoneOnly,
+    );
+    final rawVibration = json['restVibrationEnabled'];
+    final restVibrationEnabled = rawVibration is bool ? rawVibration : true;
+    final pinnedExerciseIds = _parseNonEmptyStrings(json['pinnedExerciseIds']);
+    final rawExerciseRest = json['exerciseRestSeconds'];
+    final parsedExerciseRest = <String, int>{};
+    if (rawExerciseRest is Map) {
+      for (final entry in rawExerciseRest.entries) {
+        final key = entry.key;
+        final value = entry.value;
+        if (key is String && key.isNotEmpty && value is num) {
+          parsedExerciseRest[key] = value.toInt().clamp(
+            minRestSeconds,
+            maxRestSeconds,
+          );
+        }
+      }
+    }
     return AppSettings(
       weightUnit: unit,
       remindersEnabled: json['remindersEnabled'] == true,
@@ -68,9 +123,20 @@ class AppSettings {
           json['themeMode'] is String &&
               (json['themeMode'] as String).isNotEmpty
           ? json['themeMode'] as String
-          : 'dark',
+          : 'system',
+      defaultRestSeconds: defaultRestSeconds,
+      restAlertMode: restAlertMode,
+      restVibrationEnabled: restVibrationEnabled,
+      pinnedExerciseIds: pinnedExerciseIds,
+      exerciseRestSeconds: parsedExerciseRest.isEmpty
+          ? const <String, int>{}
+          : Map<String, int>.unmodifiable(parsedExerciseRest),
     );
   }
+
+  static List<String> _parseNonEmptyStrings(Object? raw) => raw is List
+      ? raw.whereType<String>().where((id) => id.isNotEmpty).toList()
+      : const <String>[];
 
   @override
   bool operator ==(Object other) =>
@@ -79,7 +145,12 @@ class AppSettings {
       other.remindersEnabled == remindersEnabled &&
       other.defaultTemplateId == defaultTemplateId &&
       _listEquals(other.templateOrder, templateOrder) &&
-      other.themeMode == themeMode;
+      other.themeMode == themeMode &&
+      other.defaultRestSeconds == defaultRestSeconds &&
+      other.restAlertMode == restAlertMode &&
+      other.restVibrationEnabled == restVibrationEnabled &&
+      _listEquals(other.pinnedExerciseIds, pinnedExerciseIds) &&
+      _mapEquals(other.exerciseRestSeconds, exerciseRestSeconds);
 
   @override
   int get hashCode => Object.hash(
@@ -88,12 +159,29 @@ class AppSettings {
     defaultTemplateId,
     Object.hashAll(templateOrder),
     themeMode,
+    defaultRestSeconds,
+    restAlertMode,
+    restVibrationEnabled,
+    Object.hashAll(pinnedExerciseIds),
+    Object.hashAllUnordered(
+      exerciseRestSeconds.entries.map(
+        (entry) => Object.hash(entry.key, entry.value),
+      ),
+    ),
   );
 
   static bool _listEquals(List<String> left, List<String> right) {
     if (left.length != right.length) return false;
     for (var index = 0; index < left.length; index++) {
       if (left[index] != right[index]) return false;
+    }
+    return true;
+  }
+
+  static bool _mapEquals(Map<String, int> left, Map<String, int> right) {
+    if (left.length != right.length) return false;
+    for (final entry in left.entries) {
+      if (right[entry.key] != entry.value) return false;
     }
     return true;
   }

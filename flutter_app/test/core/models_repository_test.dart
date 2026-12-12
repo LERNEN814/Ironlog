@@ -1,9 +1,11 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:hive_ce/hive_ce.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:ironlog/core/export/backup_codec.dart';
 import 'package:ironlog/core/models/backup_bundle.dart';
 import 'package:ironlog/core/models/body_metric.dart';
 import 'package:ironlog/core/models/domain_enums.dart';
@@ -98,6 +100,84 @@ void main() {
     });
     expect(legacy.workoutRoutineTemplates, isEmpty);
   });
+
+  test('v1 WorkoutSession & ExerciseSet JSON deserialize with v2 defaults', () {
+    final session = WorkoutSession.fromJson({
+      'id': 'v1-session',
+      'startedAt': now.toIso8601String(),
+      'endedAt': now.add(const Duration(minutes: 40)).toIso8601String(),
+      'status': 'completed',
+      'schemaVersion': 1,
+      'sets': [
+        {
+          'id': 'v1-set-1',
+          'exerciseId': 'bench-press',
+          'setIndex': 0,
+          'reps': 8,
+          'weight': 80,
+          'unit': 'kg',
+          'completed': true,
+        },
+      ],
+    });
+
+    expect(session.sets.single.setType, SetType.working);
+    expect(session.sleepQuality, isNull);
+    expect(session.energyLevel, isNull);
+    expect(session.schemaVersion, 1);
+  });
+
+  test(
+    'v2 WorkoutSession round-trips sleepQuality, energyLevel, and SetType',
+    () {
+      final session = WorkoutSession(
+        id: 'v2-session',
+        startedAt: now,
+        endedAt: now.add(const Duration(minutes: 50)),
+        sleepQuality: 4,
+        energyLevel: 5,
+        sets: const [
+          ExerciseSet(
+            id: 'v2-set-1',
+            exerciseId: 'bench-press',
+            setIndex: 0,
+            reps: 10,
+            weight: 70,
+            setType: SetType.drop,
+            completed: true,
+          ),
+        ],
+      );
+
+      final restored = WorkoutSession.fromJson(session.toJson());
+      expect(restored, session);
+      expect(restored.sleepQuality, 4);
+      expect(restored.energyLevel, 5);
+      expect(restored.schemaVersion, 2);
+      expect(restored.sets.single.setType, SetType.drop);
+    },
+  );
+
+  test(
+    'BackupCodec.decodeJson accepts backupVersion 1 and 2 and rejects 3',
+    () {
+      final base = <String, dynamic>{
+        'exportedAt': now.toIso8601String(),
+        'settings': <String, dynamic>{},
+        'exerciseTemplates': <Map<String, dynamic>>[],
+        'workoutSessions': <Map<String, dynamic>>[],
+        'bodyMetrics': <Map<String, dynamic>>[],
+      };
+
+      final v1Json = jsonEncode({...base, 'backupVersion': 1});
+      final v2Json = jsonEncode({...base, 'backupVersion': 2});
+      final v3Json = jsonEncode({...base, 'backupVersion': 3});
+
+      expect(BackupCodec.decodeJson(v1Json).backupVersion, 1);
+      expect(BackupCodec.decodeJson(v2Json).backupVersion, 2);
+      expect(() => BackupCodec.decodeJson(v3Json), throwsFormatException);
+    },
+  );
 
   test(
     'JSON repository persists, updates, reads and deletes records',

@@ -20,8 +20,9 @@ class BackupCodec {
       throw const FormatException('备份必须是 JSON 对象');
     }
     final map = Map<String, dynamic>.from(decoded);
-    if (map['backupVersion'] is! num ||
-        (map['backupVersion'] as num).toInt() != 1) {
+    final rawVersion = map['backupVersion'];
+    final version = rawVersion is num ? rawVersion.toInt() : null;
+    if (rawVersion is! num || (version != 1 && version != 2)) {
       throw const FormatException('不支持的备份版本');
     }
     return BackupBundle.fromJson(map);

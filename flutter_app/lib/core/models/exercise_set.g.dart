@@ -14,6 +14,8 @@ _ExerciseSet _$ExerciseSetFromJson(Map<String, dynamic> json) => _ExerciseSet(
   weight: (json['weight'] as num).toDouble(),
   unit: $enumDecodeNullable(_$WeightUnitEnumMap, json['unit']) ?? WeightUnit.kg,
   rpe: (json['rpe'] as num?)?.toDouble(),
+  setType:
+      $enumDecodeNullable(_$SetTypeEnumMap, json['setType']) ?? SetType.working,
   completed: json['completed'] as bool? ?? false,
   note: json['note'] as String?,
 );
@@ -27,8 +29,16 @@ Map<String, dynamic> _$ExerciseSetToJson(_ExerciseSet instance) =>
       'weight': instance.weight,
       'unit': _$WeightUnitEnumMap[instance.unit]!,
       'rpe': instance.rpe,
+      'setType': _$SetTypeEnumMap[instance.setType]!,
       'completed': instance.completed,
       'note': instance.note,
     };
 
 const _$WeightUnitEnumMap = {WeightUnit.kg: 'kg', WeightUnit.lb: 'lb'};
+
+const _$SetTypeEnumMap = {
+  SetType.working: 'working',
+  SetType.warmup: 'warmup',
+  SetType.drop: 'drop',
+  SetType.failure: 'failure',
+};

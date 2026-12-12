@@ -16,7 +16,9 @@ abstract class WorkoutSession with _$WorkoutSession {
     @Default(<ExerciseSet>[]) List<ExerciseSet> sets,
     @Default(<String>[]) List<String> exerciseOrder,
     @Default('completed') String status,
-    @Default(1) int schemaVersion,
+    int? sleepQuality,
+    int? energyLevel,
+    @Default(2) int schemaVersion,
   }) = _WorkoutSession;
 
   const WorkoutSession._();
