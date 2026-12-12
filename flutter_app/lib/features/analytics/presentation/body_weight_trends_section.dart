@@ -68,23 +68,28 @@ class _BodyWeightTrendsSectionState
 
     setState(() => _savingWeight = true);
     HapticFeedback.mediumImpact();
-    await ref
-        .read(bodyMetricsProvider.notifier)
-        .save(
-          BodyMetric(
-            id: _uuid.v4(),
-            measuredAt: DateTime.now().toUtc(),
-            type: BodyMetricType.weight,
-            value: kgValue,
-            unit: 'kg',
-          ),
-        );
-    if (!mounted) return;
-    _weightController.clear();
-    setState(() => _savingWeight = false);
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('已记录体重。')));
+    try {
+      await ref
+          .read(bodyMetricsProvider.notifier)
+          .save(
+            BodyMetric(
+              id: _uuid.v4(),
+              measuredAt: DateTime.now().toUtc(),
+              type: BodyMetricType.weight,
+              value: kgValue,
+              unit: 'kg',
+            ),
+          );
+      if (!mounted) return;
+      _weightController.clear();
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('已记录体重。')));
+    } finally {
+      if (mounted) {
+        setState(() => _savingWeight = false);
+      }
+    }
   }
 
   List<BodyMetric> _filterWeightMetrics(List<BodyMetric> all) {

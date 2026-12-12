@@ -50,17 +50,20 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     if (_previewingCue) return;
     HapticFeedback.selectionClick();
     setState(() => _previewingCue = true);
-    final bridge = ref.read(restAudioBridgeProvider);
-    final connected = await bridge.isHeadsetConnected();
-    await bridge.playPreviewCue(
-      alertMode: settings.restAlertMode,
-      vibrate: settings.restVibrationEnabled,
-    );
-    if (!mounted) return;
-    setState(() {
-      _headsetConnected = connected;
-      _previewingCue = false;
-    });
+    try {
+      final bridge = ref.read(restAudioBridgeProvider);
+      final connected = await bridge.isHeadsetConnected();
+      await bridge.playPreviewCue(
+        alertMode: settings.restAlertMode,
+        vibrate: settings.restVibrationEnabled,
+      );
+      if (!mounted) return;
+      setState(() => _headsetConnected = connected);
+    } finally {
+      if (mounted) {
+        setState(() => _previewingCue = false);
+      }
+    }
   }
 
   String _headsetStatusLabel(RestAlertMode mode) {

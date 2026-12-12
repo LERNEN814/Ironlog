@@ -130,12 +130,6 @@ abstract final class BackupActions {
 
     try {
       final bundle = BackupCodec.decodeJson(source);
-      var settingsRestored = true;
-      if (bundle.settings.isNotEmpty) {
-        settingsRestored = await ref
-            .read(appSettingsProvider.notifier)
-            .restore(AppSettings.fromJson(bundle.settings));
-      }
       await ref
           .read(fitnessRepositoriesProvider)
           .replaceBackup(
@@ -144,27 +138,35 @@ abstract final class BackupActions {
             metrics: bundle.bodyMetrics,
             workoutRoutineTemplates: bundle.workoutRoutineTemplates,
           );
+      if (!context.mounted) return;
+
+      var settingsRestored = true;
+      if (bundle.settings.isNotEmpty) {
+        settingsRestored = await ref
+            .read(appSettingsProvider.notifier)
+            .restore(AppSettings.fromJson(bundle.settings));
+      }
+      if (!context.mounted) return;
+
       ref.invalidate(exerciseTemplatesProvider);
       ref.invalidate(workoutSessionsProvider);
       ref.invalidate(workoutRoutineTemplatesProvider);
       ref.invalidate(bodyMetricsProvider);
 
-      if (context.mounted) {
-        ScaffoldMessenger.of(context)
-          ..clearSnackBars()
-          ..showSnackBar(
-            SnackBar(
-              content: Text(
-                settingsRestored
-                    ? '已导入 ${bundle.exerciseTemplates.length} 个动作、'
-                          '${bundle.workoutSessions.length} 次训练、'
-                          '${bundle.workoutRoutineTemplates.length} 个训练模板和 '
-                          '${bundle.bodyMetrics.length} 条身体数据。'
-                    : '数据已导入，但设置写入失败；请检查权限后重试。',
-              ),
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              settingsRestored
+                  ? '已导入 ${bundle.exerciseTemplates.length} 个动作、'
+                        '${bundle.workoutSessions.length} 次训练、'
+                        '${bundle.workoutRoutineTemplates.length} 个训练模板和 '
+                        '${bundle.bodyMetrics.length} 条身体数据。'
+                  : '数据已导入，但设置写入失败；请检查权限后重试。',
             ),
-          );
-      }
+          ),
+        );
     } on Object catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context)

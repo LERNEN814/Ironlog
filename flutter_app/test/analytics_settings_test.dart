@@ -11,11 +11,13 @@ import 'package:ironlog/core/models/body_metric.dart';
 import 'package:ironlog/core/models/domain_enums.dart';
 import 'package:ironlog/core/models/exercise_set.dart';
 import 'package:ironlog/core/models/exercise_template.dart';
+import 'package:ironlog/core/models/workout_routine_template.dart';
 import 'package:ironlog/core/models/workout_session.dart';
 import 'package:ironlog/core/providers/export_providers.dart';
 import 'package:ironlog/core/providers/repository_providers.dart';
 import 'package:ironlog/core/providers/settings_providers.dart';
 import 'package:ironlog/core/settings/app_settings.dart';
+import 'package:ironlog/core/settings/settings_store.dart';
 import 'package:ironlog/core/storage/repositories.dart';
 import 'package:ironlog/core/ui/glass/glass_card.dart';
 import 'package:ironlog/features/analytics/presentation/analytics_tab_page.dart';
@@ -84,6 +86,33 @@ class _FakePlatformExportService extends PlatformExportService {
     lastContent = content;
     lastMimeType = mimeType;
     return PlatformExportStatus.shared;
+  }
+}
+
+class _FailingBackupRepositories extends FitnessRepositories {
+  _FailingBackupRepositories()
+    : super(
+        exerciseTemplates: InMemoryCrudRepository<ExerciseTemplate>(
+          (value) => value.id,
+        ),
+        workoutSessions: InMemoryCrudRepository<WorkoutSession>(
+          (value) => value.id,
+        ),
+        workoutRoutineTemplates: InMemoryCrudRepository<WorkoutRoutineTemplate>(
+          (value) => value.id,
+        ),
+        bodyMetrics: InMemoryCrudRepository<BodyMetric>((value) => value.id),
+        settings: InMemorySettingsStore(),
+      );
+
+  @override
+  Future<void> replaceBackup({
+    required Iterable<ExerciseTemplate> templates,
+    required Iterable<WorkoutSession> sessions,
+    required Iterable<BodyMetric> metrics,
+    Iterable<WorkoutRoutineTemplate> workoutRoutineTemplates = const [],
+  }) async {
+    throw StateError('disk write failed');
   }
 }
 
@@ -624,13 +653,26 @@ void main() {
       expect(find.text('训练详情与编辑'), findsOneWidget);
       expect(find.text('继续训练'), findsOneWidget);
 
-      // Update sleep=5, energy=4, and weight=176.4 lb -> 80 kg
-      await tester.tap(find.byKey(const ValueKey('detail-sleep-5')));
-      await tester.tap(find.byKey(const ValueKey('detail-energy-4')));
+      // Verify inline validation renders inside the modal sheet on invalid weight
       final weightField = find.byWidgetPredicate(
         (w) =>
             w is TextField && (w.decoration?.labelText?.contains('lb') ?? false),
       );
+      await tester.enterText(weightField, '-5');
+      await tester.tap(find.text('保存修改'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('请填写有效的次数和重量。'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('训练详情与编辑'), findsOneWidget);
+
+      // Update sleep=5, energy=4, and valid weight=176.4 lb -> 80 kg
+      await tester.tap(find.byKey(const ValueKey('detail-sleep-5')));
+      await tester.tap(find.byKey(const ValueKey('detail-energy-4')));
       await tester.enterText(weightField, '176.4');
       await tester.tap(find.text('保存修改'));
       await tester.pumpAndSettle();
@@ -762,6 +804,84 @@ void main() {
       expect(exportService.lastContent, contains('csv-session'));
       await tester.tap(find.text('取消'));
       await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'BackupActions.importJson keeps AppSettings unchanged when replaceBackup fails',
+    (tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 3.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final repositories = _FailingBackupRepositories();
+      const initialSettings = AppSettings(
+        themeMode: 'dark',
+        weightUnit: WeightUnit.kg,
+        defaultRestSeconds: 90,
+      );
+      await repositories.settings.write(initialSettings);
+
+      late ProviderContainer container;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            fitnessRepositoriesProvider.overrideWithValue(repositories),
+            exerciseDatasetProvider.overrideWith((ref) async => const []),
+            restAudioBridgeProvider.overrideWithValue(
+              _RecordingRestAudioBridge(),
+            ),
+          ],
+          child: FitnessRecordApp(
+            home: Builder(
+              builder: (context) {
+                container = ProviderScope.containerOf(context);
+                return const SettingsPage();
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final incomingBundle = BackupCodec.createBundle(
+        templates: [
+          ExerciseTemplate(
+            id: 'fail-ex',
+            name: '失败动作',
+            createdAt: DateTime.utc(2026, 12, 5),
+            updatedAt: DateTime.utc(2026, 12, 5),
+          ),
+        ],
+        sessions: const [],
+        metrics: const [],
+        settings: const AppSettings(
+          themeMode: 'light',
+          weightUnit: WeightUnit.lb,
+          defaultRestSeconds: 180,
+        ).toJson(),
+      );
+
+      await tester.scrollUntilVisible(
+        find.text('导入 JSON 备份'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('导入 JSON 备份'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextField).last,
+        BackupCodec.encodeJson(incomingBundle),
+      );
+      await tester.tap(find.text('校验并导入'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('导入失败'), findsOneWidget);
+      expect(container.read(appSettingsProvider).requireValue, initialSettings);
+      expect(await repositories.settings.read(), initialSettings);
       expect(tester.takeException(), isNull);
     },
   );

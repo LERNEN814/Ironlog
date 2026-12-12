@@ -910,6 +910,7 @@ class _SessionDetailSheetState extends State<_SessionDetailSheet> {
   late List<_EditableSet> _sets;
   int? _sleepQuality;
   int? _energyLevel;
+  String? _errorText;
   bool _saving = false;
 
   @override
@@ -941,9 +942,7 @@ class _SessionDetailSheetState extends State<_SessionDetailSheet> {
       final reps = int.tryParse(draft.reps.text.trim()) ?? 0;
       final enteredWeight = double.tryParse(draft.weight.text.trim()) ?? -1;
       if (reps <= 0 || enteredWeight < 0) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('请填写有效的次数和重量。')));
+        setState(() => _errorText = '请填写有效的次数和重量。');
         return;
       }
       parsedSets.add(
@@ -958,17 +957,26 @@ class _SessionDetailSheetState extends State<_SessionDetailSheet> {
       );
     }
 
-    setState(() => _saving = true);
-    final trimmedNotes = _notesController.text.trim();
-    final updated = widget.session.copyWith(
-      sets: parsedSets,
-      sleepQuality: _sleepQuality,
-      energyLevel: _energyLevel,
-      notes: trimmedNotes.isEmpty ? null : trimmedNotes,
-    );
-    await widget.onSave(updated);
-    if (mounted) {
-      Navigator.of(context).pop();
+    setState(() {
+      _saving = true;
+      _errorText = null;
+    });
+    try {
+      final trimmedNotes = _notesController.text.trim();
+      final updated = widget.session.copyWith(
+        sets: parsedSets,
+        sleepQuality: _sleepQuality,
+        energyLevel: _energyLevel,
+        notes: trimmedNotes.isEmpty ? null : trimmedNotes,
+      );
+      await widget.onSave(updated);
+      if (mounted) {
+        Navigator.of(context).pop();
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
+      }
     }
   }
 
@@ -1153,6 +1161,16 @@ class _SessionDetailSheetState extends State<_SessionDetailSheet> {
                       const SizedBox(height: 8),
                     ],
                   const SizedBox(height: 8),
+                  if (_errorText != null) ...[
+                    Text(
+                      _errorText!,
+                      style: AppTypography.caption.copyWith(
+                        color: colors.recoveryHigh,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   Row(
                     children: [
                       Expanded(
