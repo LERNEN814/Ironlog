@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../../../core/theme/app_colors.dart';
 import '../../domain/muscle_region.dart';
 
 class MuscleHeatmap extends StatelessWidget {
@@ -23,13 +24,34 @@ class MuscleHeatmap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final brightness = Theme.of(context).brightness;
+    final isDark = brightness == Brightness.dark;
+    final appColors = AppColors.of(context);
+    final panelColor = isDark
+        ? const Color(0xff131722)
+        : const Color(0xFFF3F6FB);
+    final panelCenterColor = isDark
+        ? const Color(0xff1E2638)
+        : const Color(0xFFFFFFFF);
+    final borderColor = isDark
+        ? const Color(0xff3B465E)
+        : const Color(0xFFD6DFEC);
+    final labelColor = isDark
+        ? const Color(0xffd6dbe8)
+        : appColors.textSecondary;
+    final anchorDotColor = isDark ? Colors.white : appColors.textPrimary;
+    final selectionColor = isDark ? const Color(0xfffff4cf) : appColors.accent;
+    final stripeColor = isDark
+        ? Colors.white.withValues(alpha: .12)
+        : Colors.black.withValues(alpha: .05);
+
     return Semantics(
       container: true,
       label: '前后视肌肉训练热力图，点击独立肌群查看训练详情',
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(16),
         child: ColoredBox(
-          color: const Color(0xff171923),
+          color: panelColor,
           child: InteractiveViewer(
             minScale: 1,
             maxScale: 2.4,
@@ -58,6 +80,10 @@ class MuscleHeatmap extends StatelessWidget {
                             drawPanel: true,
                             drawRegions: false,
                             drawLabels: false,
+                            brightness: brightness,
+                            panelColor: panelColor,
+                            panelCenterColor: panelCenterColor,
+                            borderColor: borderColor,
                           ),
                         ),
                       ),
@@ -75,10 +101,12 @@ class MuscleHeatmap extends StatelessWidget {
                                   ),
                                   child: _SvgBodyLayer(
                                     asset: 'assets/heatmap/body_front.svg',
+                                    stripeColor: stripeColor,
                                     colorMapper: _HeatmapColorMapper(
                                       scores: scores,
                                       activeView: activeView,
                                       view: MuscleView.front,
+                                      isDark: isDark,
                                     ),
                                   ),
                                 ),
@@ -93,10 +121,12 @@ class MuscleHeatmap extends StatelessWidget {
                                   ),
                                   child: _SvgBodyLayer(
                                     asset: 'assets/heatmap/body_back.svg',
+                                    stripeColor: stripeColor,
                                     colorMapper: _HeatmapColorMapper(
                                       scores: scores,
                                       activeView: activeView,
                                       view: MuscleView.back,
+                                      isDark: isDark,
                                     ),
                                   ),
                                 ),
@@ -132,6 +162,10 @@ class MuscleHeatmap extends StatelessWidget {
                             drawRegions: false,
                             drawSelections: true,
                             drawLabels: true,
+                            brightness: brightness,
+                            labelColor: labelColor,
+                            anchorDotColor: anchorDotColor,
+                            selectionColor: selectionColor,
                           ),
                         ),
                       ),
@@ -174,10 +208,15 @@ class MuscleHeatmap extends StatelessWidget {
 /// paths as a visual mask. `srcIn` uses the SVG alpha channel, so stripe pixels
 /// cannot escape the reviewed anatomical asset boundaries.
 class _SvgBodyLayer extends StatelessWidget {
-  const _SvgBodyLayer({required this.asset, required this.colorMapper});
+  const _SvgBodyLayer({
+    required this.asset,
+    required this.colorMapper,
+    required this.stripeColor,
+  });
 
   final String asset;
   final ColorMapper colorMapper;
+  final Color stripeColor;
 
   @override
   Widget build(BuildContext context) {
@@ -211,9 +250,7 @@ class _SvgBodyLayer extends StatelessWidget {
     final stops = <double>[];
     for (var index = 0; index <= stripeCount; index++) {
       final visible = index % 4 == 2;
-      colors.add(
-        visible ? Colors.white.withValues(alpha: .12) : Colors.transparent,
-      );
+      colors.add(visible ? stripeColor : Colors.transparent);
       stops.add(index / stripeCount);
     }
     return LinearGradient(
@@ -234,6 +271,13 @@ class MuscleHeatmapPainter extends CustomPainter {
     this.drawRegions = true,
     this.drawSelections = true,
     this.drawLabels = true,
+    this.brightness = Brightness.dark,
+    this.panelColor,
+    this.panelCenterColor,
+    this.borderColor,
+    this.labelColor,
+    this.anchorDotColor,
+    this.selectionColor,
   });
 
   final Map<String, double> scores;
@@ -243,6 +287,15 @@ class MuscleHeatmapPainter extends CustomPainter {
   final bool drawRegions;
   final bool drawSelections;
   final bool drawLabels;
+  final Brightness brightness;
+  final Color? panelColor;
+  final Color? panelCenterColor;
+  final Color? borderColor;
+  final Color? labelColor;
+  final Color? anchorDotColor;
+  final Color? selectionColor;
+
+  bool get _isDark => brightness == Brightness.dark;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -262,6 +315,9 @@ class MuscleHeatmapPainter extends CustomPainter {
       }
     }
     if (drawSelections && selectedRegionId != null) {
+      final strokeColor =
+          selectionColor ??
+          (_isDark ? const Color(0xfffff4cf) : const Color(0xFFF05A22));
       for (final region in muscleRegions) {
         final selected =
             selectedRegionId == region.regionId ||
@@ -270,7 +326,7 @@ class MuscleHeatmapPainter extends CustomPainter {
         final selectedPaint = Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 6
-          ..color = const Color(0xfffff4cf);
+          ..color = strokeColor;
         canvas.drawPath(region.builder(), selectedPaint);
       }
     }
@@ -286,19 +342,29 @@ class MuscleHeatmapPainter extends CustomPainter {
   }
 
   void _drawPanel(Canvas canvas, Size size) {
-    final panel = Paint()..color = const Color(0xff171923);
+    final baseColor =
+        panelColor ??
+        (_isDark ? const Color(0xff131722) : const Color(0xFFF3F6FB));
+    final centerColor =
+        panelCenterColor ??
+        (_isDark ? const Color(0xff1E2638) : const Color(0xFFFFFFFF));
+    final strokeColor =
+        borderColor ??
+        (_isDark ? const Color(0xff3B465E) : const Color(0xFFD6DFEC));
+
+    final panel = Paint()..color = baseColor;
     canvas.drawRect(Offset.zero & size, panel);
     final vignette = Paint()
-      ..shader = const RadialGradient(
-        center: Alignment(0, -.25),
+      ..shader = RadialGradient(
+        center: const Alignment(0, -.25),
         radius: .8,
-        colors: [Color(0xff222837), Color(0xff171923)],
+        colors: [centerColor, baseColor],
       ).createShader(Offset.zero & size);
     canvas.drawRect(Offset.zero & size, vignette);
     final border = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3
-      ..color = const Color(0xff59647b);
+      ..color = strokeColor;
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         const Rect.fromLTWH(5, 5, 990, 1070),
@@ -315,7 +381,7 @@ class MuscleHeatmapPainter extends CustomPainter {
     double score, {
     required bool dimmed,
   }) {
-    final color = _heatColor(score);
+    final color = _heatColorForScore(score, isDark: _isDark);
     final alpha = dimmed ? .5 : 1.0;
     final fill = Paint()
       ..shader = RadialGradient(
@@ -344,16 +410,22 @@ class MuscleHeatmapPainter extends CustomPainter {
         texture,
       );
     }
+    final shadowColor = _isDark
+        ? const Color(0xff1d2635)
+        : const Color(0xff94a3b8);
     final shadow = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.5
-      ..color = const Color(0xff1d2635).withValues(alpha: .38 * alpha);
+      ..color = shadowColor.withValues(alpha: .38 * alpha);
     canvas.drawPath(path, shadow);
     canvas.restore();
+    final outlineColor = _isDark
+        ? const Color(0xff202938)
+        : const Color(0xff94a3b8);
     final outline = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.8
-      ..color = const Color(0xff202938).withValues(alpha: .7 * alpha);
+      ..color = outlineColor.withValues(alpha: .7 * alpha);
     canvas.drawPath(path, outline);
     if (selectedRegionId == null) return;
     final selected =
@@ -363,7 +435,9 @@ class MuscleHeatmapPainter extends CustomPainter {
       final selectedPaint = Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 6
-        ..color = const Color(0xfffff4cf);
+        ..color =
+            selectionColor ??
+            (_isDark ? const Color(0xfffff4cf) : const Color(0xFFF05A22));
       canvas.drawPath(path, selectedPaint);
     }
   }
@@ -373,6 +447,11 @@ class MuscleHeatmapPainter extends CustomPainter {
     final sy = size.height / MuscleRegion.designSize.height;
     final scale = sx < sy ? sx : sy;
     Offset toViewport(Offset point) => Offset(point.dx * sx, point.dy * sy);
+    final resolvedLabelColor =
+        labelColor ??
+        (_isDark ? const Color(0xffd6dbe8) : const Color(0xFF4B5563));
+    final resolvedDotColor =
+        anchorDotColor ?? (_isDark ? Colors.white : const Color(0xFF111827));
 
     // Match the reference composition's sparse callouts. Other regions stay
     // independently hittable and accessible without crowding the panel.
@@ -426,20 +505,20 @@ class MuscleHeatmapPainter extends CustomPainter {
       final leader = Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = (1.2 * scale).clamp(.8, 1.4)
-        ..color = const Color(0xffd6dbe8).withValues(alpha: .85);
+        ..color = resolvedLabelColor.withValues(alpha: .85);
       canvas.drawLine(anchor, elbow, leader);
       canvas.drawLine(elbow, Offset(textOrigin.dx, elbow.dy), leader);
       canvas.drawCircle(
         anchor,
         (3.5 * scale).clamp(2.0, 3.5),
-        Paint()..color = Colors.white,
+        Paint()..color = resolvedDotColor,
       );
       final fontSize = (20 * scale).clamp(11.0, 18.0);
       final painter = TextPainter(
         text: TextSpan(
           text: _englishLabel(region.groupId),
           style: TextStyle(
-            color: Color(0xffd6dbe8),
+            color: resolvedLabelColor,
             fontSize: fontSize,
             fontWeight: FontWeight.w400,
           ),
@@ -470,25 +549,6 @@ class MuscleHeatmapPainter extends CustomPainter {
     return labels[groupId] ?? groupId;
   }
 
-  Color _heatColor(double score) {
-    const nodes = <double>[0, .15, .35, .6, .8, 1];
-    const colors = <Color>[
-      Color(0xff53677f),
-      Color(0xff3d8eaa),
-      Color(0xfff39a3d),
-      Color(0xffffb52e),
-      Color(0xffff6a24),
-      Color(0xffe92f2f),
-    ];
-    for (var i = 1; i < nodes.length; i++) {
-      if (score <= nodes[i]) {
-        final t = (score - nodes[i - 1]) / (nodes[i] - nodes[i - 1]);
-        return Color.lerp(colors[i - 1], colors[i], t.clamp(0, 1))!;
-      }
-    }
-    return colors.last;
-  }
-
   @override
   bool shouldRepaint(covariant MuscleHeatmapPainter oldDelegate) =>
       oldDelegate.scores != scores ||
@@ -497,7 +557,14 @@ class MuscleHeatmapPainter extends CustomPainter {
       oldDelegate.drawPanel != drawPanel ||
       oldDelegate.drawRegions != drawRegions ||
       oldDelegate.drawSelections != drawSelections ||
-      oldDelegate.drawLabels != drawLabels;
+      oldDelegate.drawLabels != drawLabels ||
+      oldDelegate.brightness != brightness ||
+      oldDelegate.panelColor != panelColor ||
+      oldDelegate.panelCenterColor != panelCenterColor ||
+      oldDelegate.borderColor != borderColor ||
+      oldDelegate.labelColor != labelColor ||
+      oldDelegate.anchorDotColor != anchorDotColor ||
+      oldDelegate.selectionColor != selectionColor;
 }
 
 class _HeatmapLabelSpec {
@@ -517,11 +584,13 @@ class _HeatmapColorMapper extends ColorMapper {
     required this.scores,
     required this.activeView,
     required this.view,
+    required this.isDark,
   });
 
   final Map<String, double> scores;
   final MuscleView activeView;
   final MuscleView view;
+  final bool isDark;
 
   @override
   Color substitute(
@@ -533,10 +602,16 @@ class _HeatmapColorMapper extends ColorMapper {
     final groupId = groupForSvgId(id);
     final opacity = view == activeView ? 1.0 : .58;
     if (groupId == null) {
-      return const Color(0xff465773).withValues(alpha: .92 * opacity);
+      final silhouetteColor = isDark
+          ? const Color(0xff3C4A63)
+          : const Color(0xffBDC7D8);
+      return silhouetteColor.withValues(alpha: .92 * opacity);
     }
     final score = (scores[groupId] ?? 0).clamp(0.0, 1.0).toDouble();
-    return _heatColorForScore(score).withValues(alpha: .96 * opacity);
+    return _heatColorForScore(
+      score,
+      isDark: isDark,
+    ).withValues(alpha: .96 * opacity);
   }
 
   @visibleForTesting
@@ -588,16 +663,25 @@ class MuscleHeatmapColorMapping {
       _HeatmapColorMapper.groupForSvgId(id);
 }
 
-Color _heatColorForScore(double score) {
+Color _heatColorForScore(double score, {bool isDark = true}) {
   const nodes = <double>[0, .15, .35, .6, .8, 1];
-  const colors = <Color>[
-    Color(0xff53677f),
-    Color(0xff3d8eaa),
-    Color(0xfff39a3d),
-    Color(0xffffb52e),
-    Color(0xffff6a24),
-    Color(0xffe92f2f),
-  ];
+  final colors = isDark
+      ? const <Color>[
+          Color(0xff465773),
+          Color(0xff3d8eaa),
+          Color(0xfff39a3d),
+          Color(0xffffb52e),
+          Color(0xffff6a24),
+          Color(0xffe92f2f),
+        ]
+      : const <Color>[
+          Color(0xffC7D2E2),
+          Color(0xff2FA4B8),
+          Color(0xffF59E0B),
+          Color(0xffF97316),
+          Color(0xffF05A22),
+          Color(0xffE92F2F),
+        ];
   for (var i = 1; i < nodes.length; i++) {
     if (score <= nodes[i]) {
       final t = (score - nodes[i - 1]) / (nodes[i] - nodes[i - 1]);

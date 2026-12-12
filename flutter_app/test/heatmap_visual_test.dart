@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:ironlog/core/theme/app_theme.dart';
 import 'package:ironlog/features/heatmap/domain/muscle_region.dart';
 import 'package:ironlog/features/heatmap/presentation/widgets/muscle_heatmap.dart';
 
@@ -263,5 +264,58 @@ void main() {
     );
     expect(interactionPainter.drawRegions, isFalse);
     expect(interactionPainter.drawSelections, isTrue);
+  });
+
+  testWidgets('MuscleHeatmap renders cleanly in both light and dark themes', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 780));
+
+    Future<Color> pumpWithTheme(ThemeData theme) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 336,
+                child: MuscleHeatmap(
+                  scores: scores,
+                  selectedRegionId: 'front_pectoral_left',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.takeException(), isNull);
+
+      final painters = tester
+          .widgetList<CustomPaint>(find.byType(CustomPaint))
+          .map((paint) => paint.painter)
+          .whereType<MuscleHeatmapPainter>()
+          .toList(growable: false);
+      expect(painters, hasLength(2));
+      for (final painter in painters) {
+        expect(painter.brightness, theme.brightness);
+      }
+
+      final coloredBox = tester.widget<ColoredBox>(
+        find
+            .descendant(
+              of: find.byType(MuscleHeatmap),
+              matching: find.byType(ColoredBox),
+            )
+            .first,
+      );
+      return coloredBox.color;
+    }
+
+    final lightBg = await pumpWithTheme(AppTheme.light());
+    final darkBg = await pumpWithTheme(AppTheme.dark());
+    expect(lightBg, isNot(equals(darkBg)));
+    expect(lightBg.computeLuminance(), greaterThan(0.5));
+    expect(darkBg.computeLuminance(), lessThan(0.2));
   });
 }

@@ -110,7 +110,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('动作说明'), findsOneWidget);
     expect(find.text('肩胛下沉，保持躯干稳定。'), findsOneWidget);
-    await tester.tap(find.text('背部划船'));
+    await tester.tap(find.byTooltip('关闭'));
     await tester.pumpAndSettle();
     expect(find.text('动作说明'), findsNothing);
 
