@@ -759,21 +759,25 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byType(Checkbox));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('完成'));
-    await tester.pumpAndSettle();
-    expect(find.text('固定为训练模板？'), findsOneWidget);
-
-    await tester.tap(find.text('固定模板'));
-    await tester.pumpAndSettle();
-    final routineNameField = find.byWidgetPredicate(
+    final checkFinder = find.byWidgetPredicate(
       (widget) =>
-          widget is TextField && widget.decoration?.hintText == '例如：上肢训练',
+          widget.key is ValueKey<String> &&
+          (widget.key! as ValueKey<String>).value.startsWith('set-check-'),
     );
+    await tester.tap(checkFinder);
+    await tester.pump();
+    await tester.tap(find.text('完成训练'));
+    await tester.pumpAndSettle();
+    expect(find.text('保存为分化计划'), findsOneWidget);
+
+    await tester.tap(find.text('保存为分化计划'));
+    await tester.pumpAndSettle();
+    final routineNameField = find.byKey(const ValueKey('checkin-routine-name'));
     expect(routineNameField, findsOneWidget);
     await tester.enterText(routineNameField, '背部训练');
-    await tester.tap(find.text('保存'));
+    await tester.tap(find.text('完成并保存'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('回到训练页'));
     await tester.pumpAndSettle();
 
     final routines = await repositories.workoutRoutineTemplates.list();
@@ -831,11 +835,18 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('打开训练'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(Checkbox));
+    final checkFinder = find.byWidgetPredicate(
+      (widget) =>
+          widget.key is ValueKey<String> &&
+          (widget.key! as ValueKey<String>).value.startsWith('set-check-'),
+    );
+    await tester.tap(checkFinder);
+    await tester.pump();
+    await tester.tap(find.text('完成训练'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('完成'));
+    await tester.tap(find.text('跳过评分直接保存'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('稍后'));
+    await tester.tap(find.text('回到训练页'));
     await tester.pumpAndSettle();
 
     expect(find.byType(ActiveWorkoutPage), findsNothing);
@@ -1201,11 +1212,18 @@ void main() {
 
       expect(find.text('正在训练'), findsOneWidget);
       expect(find.text('8'), findsOneWidget);
-      await tester.tap(find.byType(Checkbox));
+      final checkFinder = find.byWidgetPredicate(
+        (widget) =>
+            widget.key is ValueKey<String> &&
+            (widget.key! as ValueKey<String>).value.startsWith('set-check-'),
+      );
+      await tester.tap(checkFinder);
+      await tester.pump();
+      await tester.tap(find.text('完成训练'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('完成'));
+      await tester.tap(find.text('跳过评分直接保存'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('稍后'));
+      await tester.tap(find.text('回到训练页'));
       await tester.pumpAndSettle();
 
       final sessions = await repositories.workoutSessions.list();

@@ -25,53 +25,75 @@ import 'package:ironlog/features/heatmap/presentation/widgets/muscle_heatmap.dar
 import 'package:ironlog/features/home/home_page.dart';
 import 'package:ironlog/features/shell/app_shell_page.dart';
 import 'package:ironlog/features/workout/application/rest_timer_controller.dart';
+import 'package:ironlog/features/workout/presentation/active_workout_page.dart';
 
 void main() {
-  testWidgets('AppShellPage renders 4 floating glass nav items and switches tabs', (
-    tester,
-  ) async {
-    final repositories = FitnessRepositories.inMemory();
+  testWidgets(
+    'AppShellPage renders 4 floating glass nav items and switches tabs',
+    (tester) async {
+      final repositories = FitnessRepositories.inMemory();
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          fitnessRepositoriesProvider.overrideWithValue(repositories),
-          exerciseDatasetProvider.overrideWith((ref) async => const []),
-        ],
-        child: const FitnessRecordApp(home: AppShellPage()),
-      ),
-    );
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            fitnessRepositoriesProvider.overrideWithValue(repositories),
+            exerciseDatasetProvider.overrideWith((ref) async => const []),
+          ],
+          child: const FitnessRecordApp(home: AppShellPage()),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.byType(GlassNavBar), findsOneWidget);
-    expect(find.byType(HomePage), findsOneWidget);
-    expect(find.byType(GlassCard), findsWidgets);
-    // In headless test host, Impeller shader GlassSurface is never mounted.
-    expect(find.byType(GlassSurface), findsNothing);
+      expect(find.byType(GlassNavBar), findsOneWidget);
+      expect(find.byType(HomePage), findsOneWidget);
+      expect(find.byType(GlassCard), findsWidgets);
+      // In headless test host, Impeller shader GlassSurface is never mounted.
+      expect(find.byType(GlassSurface), findsNothing);
 
-    final navFinder = find.byType(GlassNavBar);
-    expect(find.descendant(of: navFinder, matching: find.text('首页')), findsOneWidget);
-    expect(find.descendant(of: navFinder, matching: find.text('训练')), findsOneWidget);
-    expect(find.descendant(of: navFinder, matching: find.text('动作')), findsOneWidget);
-    expect(find.descendant(of: navFinder, matching: find.text('数据')), findsOneWidget);
+      final navFinder = find.byType(GlassNavBar);
+      expect(
+        find.descendant(of: navFinder, matching: find.text('首页')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: navFinder, matching: find.text('训练')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: navFinder, matching: find.text('动作')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: navFinder, matching: find.text('数据')),
+        findsOneWidget,
+      );
 
-    await tester.tap(find.descendant(of: navFinder, matching: find.text('训练')));
-    await tester.pumpAndSettle();
-    expect(find.text('训练中心'), findsOneWidget);
+      await tester.tap(
+        find.descendant(of: navFinder, matching: find.text('训练')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('训练中心'), findsOneWidget);
 
-    await tester.tap(find.descendant(of: navFinder, matching: find.text('动作')));
-    await tester.pumpAndSettle();
-    expect(find.byType(ExerciseExplorerPage), findsOneWidget);
+      await tester.tap(
+        find.descendant(of: navFinder, matching: find.text('动作')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ExerciseExplorerPage), findsOneWidget);
 
-    await tester.tap(find.descendant(of: navFinder, matching: find.text('数据')));
-    await tester.pumpAndSettle();
-    expect(find.text('数据中心'), findsOneWidget);
+      await tester.tap(
+        find.descendant(of: navFinder, matching: find.text('数据')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('数据中心'), findsOneWidget);
 
-    await tester.tap(find.descendant(of: navFinder, matching: find.text('首页')));
-    await tester.pumpAndSettle();
-    expect(find.byType(MuscleHeatmap), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+      await tester.tap(
+        find.descendant(of: navFinder, matching: find.text('首页')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(MuscleHeatmap), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'HomePage switches 7/14/30 day windows and tapping a muscle offers jump to filtered exercises',
@@ -140,7 +162,9 @@ void main() {
           overrides: [
             fitnessRepositoriesProvider.overrideWithValue(repositories),
             exerciseDatasetProvider.overrideWith((ref) async => const []),
-            restAudioBridgeProvider.overrideWithValue(const _NoopRestAudioBridge()),
+            restAudioBridgeProvider.overrideWithValue(
+              const _NoopRestAudioBridge(),
+            ),
           ],
           child: const FitnessRecordApp(home: AppShellPage()),
         ),
@@ -305,7 +329,9 @@ void main() {
           overrides: [
             fitnessRepositoriesProvider.overrideWithValue(repositories),
             exerciseDatasetProvider.overrideWith((ref) async => const []),
-            restAudioBridgeProvider.overrideWithValue(const _NoopRestAudioBridge()),
+            restAudioBridgeProvider.overrideWithValue(
+              const _NoopRestAudioBridge(),
+            ),
           ],
           child: const FitnessRecordApp(home: AppShellPage()),
         ),
@@ -385,9 +411,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('数据中心'), findsOneWidget);
 
-      // Return to Home and verify tapping 继续训练 navigates to Workout tab (Tab 1).
+      // Return to Home and verify tapping 继续训练 resumes into ActiveWorkoutPage.
       await tester.tap(
-        find.descendant(of: find.byType(GlassNavBar), matching: find.text('首页')),
+        find.descendant(
+          of: find.byType(GlassNavBar),
+          matching: find.text('首页'),
+        ),
       );
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
@@ -398,7 +427,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('继续训练'));
       await tester.pumpAndSettle();
-      expect(find.text('训练中心'), findsOneWidget);
+      expect(find.byType(ActiveWorkoutPage), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -407,9 +436,7 @@ void main() {
     'FitnessRecordApp honors AppSettings.themeMode light, dark, and system',
     (tester) async {
       final repositories = FitnessRepositories.inMemory();
-      await repositories.settings.write(
-        const AppSettings(themeMode: 'light'),
-      );
+      await repositories.settings.write(const AppSettings(themeMode: 'light'));
 
       await tester.pumpWidget(
         buildApp(repositories: repositories, home: const _ThemeProbe()),

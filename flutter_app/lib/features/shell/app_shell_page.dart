@@ -5,10 +5,12 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/ui/glass/glass_card.dart';
 import '../../core/ui/glass/glass_nav_bar.dart';
-import '../../core/ui/glass/iron_glass_surface.dart';
 import '../exercises/presentation/exercise_explorer_page.dart';
 import '../home/home_page.dart';
 import '../workout/application/rest_timer_controller.dart';
+import '../workout/presentation/widgets/rest_timer_capsule.dart';
+import '../workout/presentation/workout_launcher.dart';
+import '../workout/presentation/workout_tab_page.dart';
 
 /// Root 4-tab application shell with a floating Liquid Glass navigation capsule
 /// and a persistent rest-timer status slot above the bar.
@@ -94,17 +96,14 @@ class AppShellPageState extends ConsumerState<AppShellPage> {
             children: [
               HomePage(
                 onExploreMuscle: openExercisesForMuscle,
-                onStartFreeWorkout: openWorkoutTab,
-                onResumePausedSession: (_) => openWorkoutTab(),
-                onStartRoutine: (_) => openWorkoutTab(),
+                onStartFreeWorkout: () => launchFreeWorkoutFlow(context, ref),
+                onResumePausedSession: (session) =>
+                    resumePausedWorkoutFlow(context, ref, session),
+                onStartRoutine: (routine) =>
+                    launchRoutineWorkoutFlow(context, ref, routine),
                 onOpenBodyWeightAnalytics: openBodyWeightAnalytics,
               ),
-              _ShellTabPlaceholder(
-                icon: Icons.fitness_center_rounded,
-                title: '训练中心',
-                subtitle: '自由开练、分化计划与组间歇计时将在完整训练流接入。',
-                colors: colors,
-              ),
+              const WorkoutTabPage(),
               ExerciseExplorerPage(initialMuscleFilter: _exerciseMuscleFilter),
               _ShellTabPlaceholder(
                 icon: Icons.bar_chart_rounded,
@@ -123,13 +122,8 @@ class AppShellPageState extends ConsumerState<AppShellPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (restState.isRunning) ...[
-              _FloatingRestStatusPill(
-                remainingSeconds: restState.remainingSeconds,
-                colors: colors,
-                onTap: openWorkoutTab,
-                onSkip: () => ref.read(restTimerProvider.notifier).skip(),
-              ),
+            if (restState.isActive) ...[
+              const RestTimerCapsule(),
               const SizedBox(height: 10),
             ],
             GlassNavBar(
@@ -164,64 +158,6 @@ class _AmbientBackdrop extends StatelessWidget {
               colors.canvas,
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _FloatingRestStatusPill extends StatelessWidget {
-  const _FloatingRestStatusPill({
-    required this.remainingSeconds,
-    required this.colors,
-    required this.onTap,
-    required this.onSkip,
-  });
-
-  final int remainingSeconds;
-  final AppColors colors;
-  final VoidCallback onTap;
-  final VoidCallback onSkip;
-
-  @override
-  Widget build(BuildContext context) {
-    final minutes = remainingSeconds ~/ 60;
-    final seconds = remainingSeconds % 60;
-    final formatted =
-        '${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
-
-    return GestureDetector(
-      onTap: onTap,
-      child: IronGlassSurface(
-        tier: IronGlassTier.floating,
-        borderRadius: BorderRadius.circular(24),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        child: Row(
-          children: [
-            Icon(Icons.timer_outlined, size: 18, color: colors.accent),
-            const SizedBox(width: 8),
-            Text('组间休息', style: AppTypography.bodyStrong),
-            const Spacer(),
-            Text(
-              formatted,
-              style: AppTypography.tabularNumbers(
-                AppTypography.cardTitle.copyWith(color: colors.accent),
-              ),
-            ),
-            const SizedBox(width: 8),
-            IconButton(
-              tooltip: '跳过休息',
-              visualDensity: VisualDensity.compact,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-              onPressed: onSkip,
-              icon: Icon(
-                Icons.close_rounded,
-                size: 18,
-                color: colors.textSecondary,
-              ),
-            ),
-          ],
         ),
       ),
     );
