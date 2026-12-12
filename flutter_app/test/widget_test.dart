@@ -1,19 +1,56 @@
-import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 import 'package:ironlog/app.dart';
+import 'package:ironlog/core/audio/rest_audio_service.dart';
+import 'package:ironlog/core/models/domain_enums.dart';
 import 'package:ironlog/core/models/exercise_set.dart';
 import 'package:ironlog/core/models/exercise_template.dart';
-import 'package:ironlog/core/models/workout_session.dart';
 import 'package:ironlog/core/models/workout_routine_template.dart';
+import 'package:ironlog/core/models/workout_session.dart';
 import 'package:ironlog/core/providers/repository_providers.dart';
 import 'package:ironlog/core/storage/repositories.dart';
-import 'package:ironlog/features/dashboard/presentation/dashboard_page.dart';
+import 'package:ironlog/core/ui/glass/glass_nav_bar.dart';
+import 'package:ironlog/features/analytics/presentation/body_weight_trends_section.dart';
+import 'package:ironlog/features/analytics/presentation/history_calendar_section.dart';
 import 'package:ironlog/features/exercises/data/exercise_dataset_loader.dart';
 import 'package:ironlog/features/exercises/presentation/exercise_localization.dart';
 import 'package:ironlog/features/heatmap/presentation/widgets/muscle_heatmap.dart';
+import 'package:ironlog/features/home/home_page.dart';
+import 'package:ironlog/features/shell/app_shell_page.dart';
 import 'package:ironlog/features/workout/presentation/active_workout_page.dart';
+import 'package:ironlog/features/workout/presentation/workout_setup_page.dart';
+
+class _NoopRestAudioBridge implements RestAudioBridge {
+  const _NoopRestAudioBridge();
+
+  @override
+  Future<bool> cancelRestTimer() async => true;
+
+  @override
+  Future<bool> isHeadsetConnected() async => false;
+
+  @override
+  Future<bool> playPreviewCue({
+    required RestAlertMode alertMode,
+    required bool vibrate,
+  }) async => true;
+
+  @override
+  Future<bool> startRestTimer({
+    required DateTime endTimeUtc,
+    required RestAlertMode alertMode,
+    required bool vibrate,
+  }) async => true;
+
+  @override
+  Future<bool> updateRestTimer({
+    required DateTime endTimeUtc,
+    required RestAlertMode alertMode,
+    required bool vibrate,
+  }) async => true;
+}
 
 Future<void> pumpUntilVisible(WidgetTester tester, Finder finder) async {
   for (var tick = 0; tick < 40; tick++) {
@@ -22,26 +59,56 @@ Future<void> pumpUntilVisible(WidgetTester tester, Finder finder) async {
   }
 }
 
+Finder _navTab(String label) =>
+    find.descendant(of: find.byType(GlassNavBar), matching: find.text(label));
+
+Widget _buildTestApp({
+  FitnessRepositories? repositories,
+  List<ExerciseTemplate> dataset = const [],
+}) {
+  return ProviderScope(
+    overrides: [
+      if (repositories != null)
+        fitnessRepositoriesProvider.overrideWithValue(repositories),
+      exerciseDatasetProvider.overrideWith((ref) async => dataset),
+      restAudioBridgeProvider.overrideWithValue(const _NoopRestAudioBridge()),
+    ],
+    child: const FitnessRecordApp(),
+  );
+}
+
 void main() {
-  testWidgets('dashboard renders the reference heatmap', (tester) async {
-    await tester.pumpWidget(buildApp());
+  testWidgets('home hub renders the reference heatmap', (tester) async {
+    await tester.pumpWidget(_buildTestApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('训练概览'), findsOneWidget);
-    expect(find.text('肌肉训练热力图'), findsOneWidget);
-    expect(find.text('本周训练'), findsOneWidget);
+    expect(find.text('IronLog'), findsOneWidget);
+    expect(find.text('肌肉负荷热力图'), findsOneWidget);
+    expect(find.text('本周准备开练'), findsOneWidget);
     expect(find.byType(MuscleHeatmap), findsOneWidget);
   });
 
-  testWidgets('dashboard shortcut opens the workout setup tab', (tester) async {
-    await tester.pumpWidget(buildApp());
+  testWidgets('home shortcut opens the workout setup page', (tester) async {
+    await tester.pumpWidget(_buildTestApp());
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('进入训练'));
+    await tester.scrollUntilVisible(
+      find.text('自由开始训练'),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(HomePage),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('自由开始训练'));
     await tester.pumpAndSettle();
 
-    expect(find.text('开始训练'), findsWidgets);
+    expect(find.byType(WorkoutSetupPage), findsOneWidget);
     expect(find.text('直接添加动作'), findsOneWidget);
+    expect(find.text('常用与置顶动作'), findsOneWidget);
   });
 
   testWidgets('exercise explorer filters and expands action details', (
@@ -79,21 +146,12 @@ void main() {
       await repositories.exerciseTemplates.save(exercise);
     }
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          fitnessRepositoriesProvider.overrideWithValue(repositories),
-          exerciseDatasetProvider.overrideWith((ref) async => const []),
-        ],
-        child: const FitnessRecordApp(),
-      ),
-    );
+    await tester.pumpWidget(_buildTestApp(repositories: repositories));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('训练'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('动作探索'));
+    await tester.tap(_navTab('动作'));
     await tester.pumpAndSettle();
 
+    expect(find.text('动作探索'), findsOneWidget);
     expect(find.text('搜索动作名称或部位'), findsOneWidget);
     expect(find.text('胸部推举'), findsOneWidget);
     expect(find.text('背部划船'), findsOneWidget);
@@ -128,9 +186,9 @@ void main() {
     expect(find.text('胸部推举'), findsNWidgets(2));
     expect(find.text('背部划船'), findsNothing);
 
-    await tester.binding.handlePopRoute();
+    await tester.tap(_navTab('首页'));
     await tester.pumpAndSettle();
-    expect(find.text('动作探索'), findsOneWidget);
+    expect(find.byType(MuscleHeatmap), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -173,71 +231,59 @@ void main() {
       ),
     );
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          fitnessRepositoriesProvider.overrideWithValue(repositories),
-          exerciseDatasetProvider.overrideWith((ref) async => const []),
-        ],
-        child: const FitnessRecordApp(),
-      ),
-    );
+    await tester.pumpWidget(_buildTestApp(repositories: repositories));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('历史').last);
+    await tester.tap(_navTab('数据'));
     await tester.pumpAndSettle();
 
-    expect(find.text('日历'), findsOneWidget);
-    expect(find.text('统计'), findsOneWidget);
+    expect(find.text('日历与历史'), findsOneWidget);
+    expect(find.text('体重与趋势'), findsOneWidget);
     expect(find.text('胸部'), findsWidgets);
-    await tester.tap(find.text('统计'));
+
+    await tester.tap(find.text('体重与趋势'));
     await tester.pumpAndSettle();
     expect(find.text('体重趋势'), findsOneWidget);
     expect(find.text('累计训练量'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('dashboard exposes an accessible default heatmap date range', (
+  testWidgets('home exposes default 7-day heatmap window and custom picker', (
     tester,
   ) async {
-    final semantics = tester.ensureSemantics();
-    try {
-      await tester.pumpWidget(buildApp());
-      await tester.pumpAndSettle();
+    await tester.pumpWidget(_buildTestApp());
+    await tester.pumpAndSettle();
 
-      final rangeButton = find.widgetWithText(OutlinedButton, '最近 28 天');
-      expect(rangeButton, findsOneWidget);
-      final semanticsNode = tester.getSemantics(rangeButton);
-      expect(semanticsNode.flagsCollection.isButton, isTrue);
-      expect(semanticsNode.label, '最近 28 天');
-      expect(find.text('最近 28 天'), findsOneWidget);
-    } finally {
-      semantics.dispose();
-    }
+    expect(find.text('7 天'), findsOneWidget);
+    expect(find.text('14 天'), findsOneWidget);
+    expect(find.text('30 天'), findsOneWidget);
+    expect(find.text('自定义'), findsOneWidget);
   });
 
   testWidgets(
-    'selected date range with no completed sessions renders the heatmap empty state',
+    'heatmap outside window has empty scores and 30-day window includes older session',
     (tester) async {
       final repositories = FitnessRepositories.inMemory();
-      final createdAt = DateTime(2026, 1, 1);
+      final now = DateTime.now();
       await repositories.exerciseTemplates.save(
         ExerciseTemplate(
           id: 'bench',
           name: '卧推',
           targetMuscleIds: const ['pectorals'],
-          createdAt: createdAt,
-          updatedAt: createdAt,
+          createdAt: now,
+          updatedAt: now,
         ),
       );
       await repositories.workoutSessions.save(
         WorkoutSession(
-          id: 'january-session',
-          startedAt: DateTime(2026, 1, 15, 9),
-          endedAt: DateTime(2026, 1, 15, 10),
+          id: 'older-session',
+          startedAt: now.subtract(const Duration(days: 20)),
+          endedAt: now
+              .subtract(const Duration(days: 20))
+              .add(const Duration(hours: 1)),
           templateId: 'bench',
           sets: const [
             ExerciseSet(
-              id: 'january-set',
+              id: 'older-set',
               exerciseId: 'bench',
               setIndex: 0,
               reps: 8,
@@ -248,61 +294,42 @@ void main() {
         ),
       );
 
-      final semantics = tester.ensureSemantics();
-      try {
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              fitnessRepositoriesProvider.overrideWithValue(repositories),
-              heatmapDateRangeProvider.overrideWith(
-                (ref) => DateTimeRange(
-                  start: DateTime(2026, 2, 1),
-                  end: DateTime(2026, 2, 2),
-                ),
-              ),
-            ],
-            child: const FitnessRecordApp(),
-          ),
-        );
-        await tester.pumpAndSettle();
+      await tester.pumpWidget(_buildTestApp(repositories: repositories));
+      await tester.pumpAndSettle();
 
-        expect(find.text('肌肉训练热力图'), findsOneWidget);
-        final noDataText = find.text('所选日期范围内没有已完成训练，调整日期后重试。');
-        expect(noDataText, findsOneWidget);
-        expect(
-          tester.getSemantics(noDataText).label,
-          contains('所选日期范围内没有已完成训练，热力图显示为空'),
-        );
-        final rangeButton = find.widgetWithText(OutlinedButton, '02/01-02/02');
-        expect(rangeButton, findsOneWidget);
-      } finally {
-        semantics.dispose();
-      }
+      expect(find.text('肌肉负荷热力图'), findsOneWidget);
+      expect(
+        tester.widget<MuscleHeatmap>(find.byType(MuscleHeatmap)).scores,
+        isEmpty,
+      );
+      expect(find.text('点击热力图中的任意肌群，可查看负荷并直达对应动作库。'), findsOneWidget);
+
+      await tester.tap(find.text('30 天'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<MuscleHeatmap>(find.byType(MuscleHeatmap))
+            .scores['pectorals'],
+        1.0,
+      );
     },
   );
 
   testWidgets(
     'heatmap date range picker can be cancelled without changing default',
     (tester) async {
-      final semantics = tester.ensureSemantics();
-      try {
-        await tester.pumpWidget(buildApp());
-        await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(OutlinedButton, '最近 28 天'));
-        await tester.pumpAndSettle();
-        expect(find.byType(DateRangePickerDialog), findsOneWidget);
-        await tester.binding.handlePopRoute();
-        await tester.pumpAndSettle();
-        expect(find.widgetWithText(OutlinedButton, '最近 28 天'), findsOneWidget);
-        expect(
-          tester
-              .getSemantics(find.widgetWithText(OutlinedButton, '最近 28 天'))
-              .label,
-          '最近 28 天',
-        );
-      } finally {
-        semantics.dispose();
-      }
+      await tester.pumpWidget(_buildTestApp());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('自定义'));
+      await tester.pumpAndSettle();
+      expect(find.byType(DateRangePickerDialog), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.text('自定义'), findsOneWidget);
+      expect(find.text('7 天'), findsOneWidget);
     },
   );
 
@@ -311,11 +338,29 @@ void main() {
   ) async {
     final semantics = tester.ensureSemantics();
     try {
-      await tester.pumpWidget(buildApp());
+      await tester.pumpWidget(_buildTestApp());
       await tester.pumpAndSettle();
-      await tester.tap(find.text('训练'));
+      await tester.tap(_navTab('数据'));
+      await tester.pumpAndSettle();
+      final historyScroll = find
+          .descendant(
+            of: find.byType(HistoryCalendarSection),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.text('筛选训练记录'),
+        150,
+        scrollable: historyScroll,
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.text('筛选训练记录'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('日期'),
+        150,
+        scrollable: historyScroll,
+      );
       await tester.pumpAndSettle();
       final dateFilter = find.bySemanticsLabel('训练历史日期筛选，未选择日期');
       expect(dateFilter, findsOneWidget);
@@ -330,11 +375,29 @@ void main() {
     (tester) async {
       final semantics = tester.ensureSemantics();
       try {
-        await tester.pumpWidget(buildApp());
+        await tester.pumpWidget(_buildTestApp());
         await tester.pumpAndSettle();
-        await tester.tap(find.text('训练'));
+        await tester.tap(_navTab('数据'));
+        await tester.pumpAndSettle();
+        final historyScroll = find
+            .descendant(
+              of: find.byType(HistoryCalendarSection),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        await tester.scrollUntilVisible(
+          find.text('筛选训练记录'),
+          150,
+          scrollable: historyScroll,
+        );
         await tester.pumpAndSettle();
         await tester.tap(find.text('筛选训练记录'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('日期'),
+          150,
+          scrollable: historyScroll,
+        );
         await tester.pumpAndSettle();
         await tester.tap(find.text('日期'));
         await tester.pumpAndSettle();
@@ -352,6 +415,11 @@ void main() {
   testWidgets(
     'swiping a workout history card removes it without a dismissed-widget error',
     (tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
       final repositories = FitnessRepositories.inMemory();
       await repositories.workoutSessions.save(
         WorkoutSession(
@@ -371,13 +439,19 @@ void main() {
         ),
       );
 
-      await tester.pumpWidget(buildApp(repositories: repositories));
+      await tester.pumpWidget(_buildTestApp(repositories: repositories));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('训练'));
+      await tester.tap(_navTab('数据'));
       await tester.pumpAndSettle();
 
       final card = find.byType(Dismissible);
       expect(card, findsOneWidget);
+      await tester.scrollUntilVisible(
+        card,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       await tester.drag(card, const Offset(-500, 0));
       await tester.pumpAndSettle();
 
@@ -390,23 +464,15 @@ void main() {
   testWidgets('training setup owns the action library and all-actions entry', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          exerciseDatasetProvider.overrideWith((ref) async => const []),
-        ],
-        child: const FitnessRecordApp(),
-      ),
-    );
+    await tester.pumpWidget(_buildTestApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('训练'));
+    await tester.tap(_navTab('训练'));
     await tester.pumpAndSettle();
 
-    expect(find.text('开始训练'), findsWidgets);
-    expect(find.text('直接添加动作'), findsOneWidget);
+    expect(find.text('自由开始训练'), findsOneWidget);
     expect(find.text('动作库'), findsNothing);
 
-    await tester.tap(find.text('直接添加动作'));
+    await tester.tap(find.text('自由开始训练'));
     await tester.pumpAndSettle();
     await pumpUntilVisible(tester, find.text('本次训练'));
     expect(find.text('本次训练'), findsOneWidget);
@@ -446,9 +512,9 @@ void main() {
       await repositories.exerciseTemplates.save(exercise);
     }
 
-    await tester.pumpWidget(buildApp(repositories: repositories));
+    await tester.pumpWidget(_buildTestApp(repositories: repositories));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('训练'));
+    await tester.tap(_navTab('数据'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('筛选训练记录'));
     await tester.pumpAndSettle();
@@ -488,19 +554,11 @@ void main() {
       ),
     );
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          fitnessRepositoriesProvider.overrideWithValue(repositories),
-          exerciseDatasetProvider.overrideWith((ref) async => const []),
-        ],
-        child: const FitnessRecordApp(),
-      ),
-    );
+    await tester.pumpWidget(_buildTestApp(repositories: repositories));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('训练'));
+    await tester.tap(_navTab('训练'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('直接添加动作'));
+    await tester.tap(find.text('自由开始训练'));
     await tester.pumpAndSettle();
     await pumpUntilVisible(tester, find.text('本次训练'));
 
@@ -535,9 +593,9 @@ void main() {
       ),
     );
 
-    await tester.pumpWidget(buildApp(repositories: repositories));
+    await tester.pumpWidget(_buildTestApp(repositories: repositories));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('训练'));
+    await tester.tap(_navTab('数据'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('筛选训练记录'));
     await tester.pumpAndSettle();
@@ -574,15 +632,16 @@ void main() {
         );
       }
 
-      await tester.pumpWidget(buildApp(repositories: repositories));
+      await tester.pumpWidget(_buildTestApp(repositories: repositories));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('训练'));
+      await tester.tap(_navTab('数据'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('筛选训练记录'));
       await tester.pumpAndSettle();
-      await tester.drag(
-        find.byType(CustomScrollView).first,
-        const Offset(0, -1400),
+      await tester.scrollUntilVisible(
+        find.text('日期'),
+        200,
+        scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
 
@@ -627,9 +686,9 @@ void main() {
         ),
       );
 
-      await tester.pumpWidget(buildApp(repositories: repositories));
+      await tester.pumpWidget(_buildTestApp(repositories: repositories));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('训练'));
+      await tester.tap(_navTab('数据'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('筛选训练记录'));
       await tester.pumpAndSettle();
@@ -640,14 +699,14 @@ void main() {
                 widget.items?.any((item) => item.value == 'back') == true) ||
             (widget is DropdownButton<String?> &&
                 widget.items?.any((item) => item.value == 'back') == true),
-      );
+    );
       await tester.tap(muscleFilter);
       await tester.pumpAndSettle();
       await tester.tap(find.text('背部').last);
       await tester.pumpAndSettle();
 
       final container = ProviderScope.containerOf(
-        tester.element(find.byType(DashboardPage)),
+        tester.element(find.byType(AppShellPage)),
       );
       await repositories.exerciseTemplates.delete('filter-back');
       container.invalidate(exerciseTemplatesProvider);
@@ -675,20 +734,12 @@ void main() {
       updatedAt: DateTime(2026, 10, 1),
     );
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          fitnessRepositoriesProvider.overrideWithValue(repositories),
-          exerciseDatasetProvider.overrideWith(
-            (ref) async => [datasetExercise],
-          ),
-        ],
-        child: const FitnessRecordApp(),
-      ),
+      _buildTestApp(repositories: repositories, dataset: [datasetExercise]),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('训练'));
+    await tester.tap(_navTab('训练'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('直接添加动作'));
+    await tester.tap(find.text('自由开始训练'));
     await tester.pumpAndSettle();
     await pumpUntilVisible(tester, find.text('本次训练'));
     expect(find.text('直接添加动作'), findsOneWidget);
@@ -742,6 +793,9 @@ void main() {
       ProviderScope(
         overrides: [
           fitnessRepositoriesProvider.overrideWithValue(repositories),
+          restAudioBridgeProvider.overrideWithValue(
+            const _NoopRestAudioBridge(),
+          ),
         ],
         child: MaterialApp(
           home: ActiveWorkoutPage(
@@ -806,6 +860,9 @@ void main() {
       ProviderScope(
         overrides: [
           fitnessRepositoriesProvider.overrideWithValue(repositories),
+          restAudioBridgeProvider.overrideWithValue(
+            const _NoopRestAudioBridge(),
+          ),
         ],
         child: MaterialApp(
           home: Scaffold(
@@ -871,6 +928,9 @@ void main() {
       ProviderScope(
         overrides: [
           fitnessRepositoriesProvider.overrideWithValue(repositories),
+          restAudioBridgeProvider.overrideWithValue(
+            const _NoopRestAudioBridge(),
+          ),
         ],
         child: MaterialApp(
           home: Builder(
@@ -1192,6 +1252,9 @@ void main() {
         ProviderScope(
           overrides: [
             fitnessRepositoriesProvider.overrideWithValue(repositories),
+            restAudioBridgeProvider.overrideWithValue(
+              const _NoopRestAudioBridge(),
+            ),
           ],
           child: MaterialApp(
             home: ActiveWorkoutPage(
@@ -1266,18 +1329,16 @@ void main() {
       ),
     );
 
-    await tester.pumpWidget(buildApp(repositories: repositories));
+    await tester.pumpWidget(_buildTestApp(repositories: repositories));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('训练'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('使用训练模板（1）'));
+    await tester.tap(_navTab('训练'));
     await tester.pumpAndSettle();
     expect(find.text('胸部训练'), findsOneWidget);
     await tester.tap(find.text('胸部训练'));
     await tester.pumpAndSettle();
 
     expect(find.byType(ActiveWorkoutPage), findsOneWidget);
-    expect(find.text('正在训练'), findsOneWidget);
+    expect(find.text('胸部训练'), findsOneWidget);
     expect(find.text('50.0'), findsNWidgets(2));
   });
 
@@ -1301,19 +1362,11 @@ void main() {
       ),
     );
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          fitnessRepositoriesProvider.overrideWithValue(repositories),
-          exerciseDatasetProvider.overrideWith((ref) async => const []),
-        ],
-        child: const FitnessRecordApp(),
-      ),
-    );
+    await tester.pumpWidget(_buildTestApp(repositories: repositories));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('训练'));
+    await tester.tap(_navTab('训练'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('直接添加动作'));
+    await tester.tap(find.text('自由开始训练'));
     await tester.pumpAndSettle();
     await pumpUntilVisible(tester, find.text('本次训练'));
     expect(find.text('动作库'), findsOneWidget);
@@ -1331,11 +1384,22 @@ void main() {
   testWidgets('history statistics exposes the personal record section', (
     tester,
   ) async {
-    await tester.pumpWidget(buildApp());
+    await tester.pumpWidget(_buildTestApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('历史').last);
+    await tester.tap(_navTab('数据'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('统计'));
+    await tester.tap(find.text('体重与趋势'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('个人纪录（PR）'),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(BodyWeightTrendsSection),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     await tester.pumpAndSettle();
     expect(find.text('个人纪录（PR）'), findsOneWidget);
   });

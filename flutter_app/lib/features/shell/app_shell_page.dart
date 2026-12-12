@@ -2,11 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_typography.dart';
-import '../../core/ui/glass/glass_card.dart';
 import '../../core/ui/glass/glass_nav_bar.dart';
+import '../../core/ui/motion/spring_page_route.dart';
+import '../analytics/presentation/analytics_tab_page.dart';
 import '../exercises/presentation/exercise_explorer_page.dart';
 import '../home/home_page.dart';
+import '../settings/settings_page.dart';
 import '../workout/application/rest_timer_controller.dart';
 import '../workout/presentation/widgets/rest_timer_capsule.dart';
 import '../workout/presentation/workout_launcher.dart';
@@ -51,6 +52,7 @@ class AppShellPageState extends ConsumerState<AppShellPage> {
   ];
 
   late int _currentIndex;
+  int _analyticsSegment = 0;
   String? _exerciseMuscleFilter;
 
   @override
@@ -77,8 +79,20 @@ class AppShellPageState extends ConsumerState<AppShellPage> {
   /// Navigates to the Workout tab.
   void openWorkoutTab() => selectTab(1);
 
-  /// Navigates to the Analytics tab for body-weight and history review.
-  void openBodyWeightAnalytics() => selectTab(3);
+  /// Navigates to the Analytics tab switched to the Body Weight & Trends view.
+  void openBodyWeightAnalytics() {
+    setState(() {
+      _analyticsSegment = 2;
+      _currentIndex = 3;
+    });
+  }
+
+  /// Pushes the Settings page using the standard spring page transition.
+  void openSettings() {
+    Navigator.of(context).push<void>(
+      SpringPageRoute<void>(builder: (_) => const SettingsPage()),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -102,14 +116,17 @@ class AppShellPageState extends ConsumerState<AppShellPage> {
                 onStartRoutine: (routine) =>
                     launchRoutineWorkoutFlow(context, ref, routine),
                 onOpenBodyWeightAnalytics: openBodyWeightAnalytics,
+                onOpenSettings: openSettings,
               ),
               const WorkoutTabPage(),
               ExerciseExplorerPage(initialMuscleFilter: _exerciseMuscleFilter),
-              _ShellTabPlaceholder(
-                icon: Icons.bar_chart_rounded,
-                title: '数据中心',
-                subtitle: '训练日历、多算法 1RM 与体重趋势将在数据模块接入。',
-                colors: colors,
+              AnalyticsTabPage(
+                initialSegment: _analyticsSegment,
+                onSegmentChanged: (segment) {
+                  if (_analyticsSegment != segment) {
+                    setState(() => _analyticsSegment = segment);
+                  }
+                },
               ),
             ],
           ),
@@ -157,50 +174,6 @@ class _AmbientBackdrop extends StatelessWidget {
               colors.accent.withValues(alpha: isDark ? 0.12 : 0.08),
               colors.canvas,
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ShellTabPlaceholder extends StatelessWidget {
-  const _ShellTabPlaceholder({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.colors,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final AppColors colors;
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: GlassCard(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 40, color: colors.accent),
-                const SizedBox(height: 12),
-                Text(title, style: AppTypography.sectionTitle),
-                const SizedBox(height: 6),
-                Text(
-                  subtitle,
-                  textAlign: TextAlign.center,
-                  style: AppTypography.caption.copyWith(
-                    color: colors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
           ),
         ),
       ),

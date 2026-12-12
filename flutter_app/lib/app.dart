@@ -6,7 +6,7 @@ import 'core/providers/settings_providers.dart';
 import 'core/settings/app_settings.dart';
 import 'core/storage/repositories.dart';
 import 'core/theme/app_theme.dart';
-import 'features/dashboard/presentation/dashboard_page.dart';
+import 'features/shell/app_shell_page.dart';
 
 class FitnessRecordApp extends ConsumerWidget {
   const FitnessRecordApp({super.key, this.home});
@@ -25,7 +25,7 @@ class FitnessRecordApp extends ConsumerWidget {
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       themeMode: resolvedMode,
-      home: home ?? const DashboardPage(),
+      home: home ?? const AppShellPage(),
     );
   }
 }
