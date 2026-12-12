@@ -16,6 +16,7 @@ Future<ExerciseTemplate?> showExerciseSwapSheet({
   required BuildContext context,
   required ExerciseTemplate currentExercise,
   required List<ExerciseTemplate> availableExercises,
+  Set<String> excludedIds = const <String>{},
   required Set<String> pinnedIds,
   required Map<String, ExerciseUsageStats> usageStats,
 }) {
@@ -24,6 +25,7 @@ Future<ExerciseTemplate?> showExerciseSwapSheet({
     builder: (sheetContext) => ExerciseSwapSheet(
       currentExercise: currentExercise,
       availableExercises: availableExercises,
+      excludedIds: excludedIds,
       pinnedIds: pinnedIds,
       usageStats: usageStats,
     ),
@@ -37,12 +39,14 @@ class ExerciseSwapSheet extends StatefulWidget {
     super.key,
     required this.currentExercise,
     required this.availableExercises,
+    this.excludedIds = const <String>{},
     required this.pinnedIds,
     required this.usageStats,
   });
 
   final ExerciseTemplate currentExercise;
   final List<ExerciseTemplate> availableExercises;
+  final Set<String> excludedIds;
   final Set<String> pinnedIds;
   final Map<String, ExerciseUsageStats> usageStats;
 
@@ -93,7 +97,10 @@ class _ExerciseSwapSheetState extends State<ExerciseSwapSheet> {
   List<ExerciseTemplate> get _candidates {
     final query = _search.trim().toLowerCase();
     final filtered = widget.availableExercises.where((exercise) {
-      if (exercise.id == widget.currentExercise.id) return false;
+      if (exercise.id == widget.currentExercise.id ||
+          widget.excludedIds.contains(exercise.id)) {
+        return false;
+      }
       if (_sameMuscleOnly &&
           _primaryMuscle != null &&
           !_matchesPrimaryMuscle(exercise, _primaryMuscle!)) {

@@ -599,9 +599,23 @@ void main() {
       expect(bSets, hasLength(2));
       expect(bSets.every((s) => !s.completed), isTrue);
 
-      // Case 2: Swap B (0 completed sets) -> C
+      // Case 2: Swap B (0 completed sets) -> C; already-active A & B must be excluded from swap sheet
       await tester.tap(find.text('替换动作'));
       await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(ExerciseSwapSheet),
+          matching: find.text('杠铃平板卧推'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(ExerciseSwapSheet),
+          matching: find.text('上斜哑铃卧推'),
+        ),
+        findsNothing,
+      );
       await tester.tap(find.text('史密斯器械推胸'));
       await tester.pumpAndSettle();
 
@@ -718,7 +732,8 @@ void main() {
       expect(routines.single.name, '胸肩分化');
 
       expect(find.textContaining('800'), findsWidgets);
-      expect(find.textContaining('PR'), findsWidgets);
+      expect(find.text('绝对重量 PR'), findsOneWidget);
+      expect(find.textContaining('新推算 1RM PR'), findsOneWidget);
       await tester.tap(find.text('回到训练页'));
       await tester.pumpAndSettle();
       expect(find.byType(ActiveWorkoutPage), findsNothing);

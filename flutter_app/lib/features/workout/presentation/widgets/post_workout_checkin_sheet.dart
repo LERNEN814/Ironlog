@@ -8,7 +8,6 @@ import '../../../../core/theme/app_typography.dart';
 import '../../../../core/ui/glass/glass_card.dart';
 import '../../../../core/ui/glass/glass_sheet.dart';
 import '../../../../core/ui/motion/pressable_scale.dart';
-import '../../../analytics/domain/one_rm_calculator.dart';
 import '../../../analytics/domain/personal_records.dart';
 import '../../../exercises/presentation/exercise_localization.dart';
 import '../../application/weight_utils.dart';
@@ -332,10 +331,7 @@ class _PostWorkoutCheckinSheetState extends State<PostWorkoutCheckinSheet> {
       session: session,
       priorSessions: widget.priorSessions,
     );
-    final e1RmOnlyPrs = <String, SessionOneRmEstimate>{
-      for (final entry in oneRmPrs.entries)
-        if (!weightPrs.contains(entry.key)) entry.key: entry.value,
-    };
+    final prExerciseIds = <String>{...weightPrs, ...oneRmPrs.keys};
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -455,11 +451,11 @@ class _PostWorkoutCheckinSheetState extends State<PostWorkoutCheckinSheet> {
                     ],
                   ),
                 ],
-                if (weightPrs.isNotEmpty || e1RmOnlyPrs.isNotEmpty) ...[
+                if (prExerciseIds.isNotEmpty) ...[
                   const SizedBox(height: 14),
                   Text('新个人纪录 (PR)', style: AppTypography.cardTitle),
                   const SizedBox(height: 8),
-                  for (final id in weightPrs)
+                  for (final id in prExerciseIds)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: GlassCard(
@@ -468,55 +464,46 @@ class _PostWorkoutCheckinSheetState extends State<PostWorkoutCheckinSheet> {
                           vertical: 10,
                         ),
                         borderRadius: BorderRadius.circular(16),
-                        child: Row(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(
-                              Icons.emoji_events_rounded,
-                              color: colors.recoveryMid,
-                              size: 20,
+                            Row(
+                              children: [
+                                Icon(
+                                  weightPrs.contains(id)
+                                      ? Icons.emoji_events_rounded
+                                      : Icons.auto_graph_rounded,
+                                  color: weightPrs.contains(id)
+                                      ? colors.recoveryMid
+                                      : colors.accent,
+                                  size: 20,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _exerciseDisplayName(id),
+                                    style: AppTypography.bodyStrong,
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                _exerciseDisplayName(id),
-                                style: AppTypography.bodyStrong,
-                              ),
-                            ),
-                            _SummaryPill(
-                              label: '绝对重量 PR',
-                              color: colors.recoveryMid,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  for (final entry in e1RmOnlyPrs.entries)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: GlassCard(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        borderRadius: BorderRadius.circular(16),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.auto_graph_rounded,
-                              color: colors.accent,
-                              size: 20,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                _exerciseDisplayName(entry.key),
-                                style: AppTypography.bodyStrong,
-                              ),
-                            ),
-                            _SummaryPill(
-                              label:
-                                  '新推算 1RM PR · ${formatWeightLabel(entry.value.compositeKg, widget.weightUnit)}',
-                              color: colors.accent,
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                if (weightPrs.contains(id))
+                                  _SummaryPill(
+                                    label: '绝对重量 PR',
+                                    color: colors.recoveryMid,
+                                  ),
+                                if (oneRmPrs[id] case final estimate?)
+                                  _SummaryPill(
+                                    label:
+                                        '新推算 1RM PR · ${formatWeightLabel(estimate.compositeKg, widget.weightUnit)}',
+                                    color: colors.accent,
+                                  ),
+                              ],
                             ),
                           ],
                         ),

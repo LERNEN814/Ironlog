@@ -460,11 +460,16 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
         const <WorkoutSession>[];
     final available = await _collectAvailableExercises();
     if (!mounted) return;
+    final activeIds = _exercises.map((e) => e.exerciseSnapshot.id).toSet();
+    final candidates = available
+        .where((e) => !activeIds.contains(e.id))
+        .toList(growable: false);
 
     final replacement = await showExerciseSwapSheet(
       context: context,
       currentExercise: currentTemplate,
-      availableExercises: available,
+      availableExercises: candidates,
+      excludedIds: activeIds,
       pinnedIds: settings.pinnedExerciseIds.toSet(),
       usageStats: computeExerciseUsageStats(sessions),
     );
