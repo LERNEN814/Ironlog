@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_liquid_glasses/flutter_liquid_glasses.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironlog/app.dart';
+import 'package:ironlog/core/storage/repositories.dart';
 import 'package:ironlog/core/theme/app_colors.dart';
 import 'package:ironlog/core/theme/app_theme.dart';
 import 'package:ironlog/core/theme/app_typography.dart';
@@ -458,82 +460,84 @@ void main() {
           theme: AppTheme.dark(),
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context).copyWith(disableAnimations: false),
-            child: GlassRecede(child: child!),
+            child: child!,
           ),
-          home: StatefulBuilder(
-            builder: (context, setState) {
-              updateHost = setState;
-              return Scaffold(
-                body: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    RiseScope(
-                      id: 'ui-primitives-test',
-                      once: false,
-                      child: ListView(
-                        padding: const EdgeInsets.all(16),
-                        children: riseAll([
-                          RollingText(
-                            value,
-                            countsDown: true,
-                            style: AppTypography.sectionTitle,
-                          ),
-                          const SizedBox(height: 12),
-                          ElevatedButton(
-                            onPressed: () {
-                              showIronGlassSheet<void>(
-                                context: context,
-                                builder: (_) => const Padding(
-                                  padding: EdgeInsets.all(20),
-                                  child: Text('Recede Test Sheet'),
-                                ),
-                              );
-                            },
-                            child: const Text('Show Sheet'),
-                          ),
-                        ]),
+          home: GlassRecede(
+            child: StatefulBuilder(
+              builder: (context, setState) {
+                updateHost = setState;
+                return Scaffold(
+                  body: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      RiseScope(
+                        id: 'ui-primitives-test',
+                        once: false,
+                        child: ListView(
+                          padding: const EdgeInsets.all(16),
+                          children: riseAll([
+                            RollingText(
+                              value,
+                              countsDown: true,
+                              style: AppTypography.sectionTitle,
+                            ),
+                            const SizedBox(height: 12),
+                            ElevatedButton(
+                              onPressed: () {
+                                showIronGlassSheet<void>(
+                                  context: context,
+                                  builder: (_) => const Padding(
+                                    padding: EdgeInsets.all(20),
+                                    child: Text('Recede Test Sheet'),
+                                  ),
+                                );
+                              },
+                              child: const Text('Show Sheet'),
+                            ),
+                          ]),
+                        ),
                       ),
-                    ),
-                    const Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: EdgeBlur(height: 80, top: false),
-                    ),
-                    RestGlow(tick: glowTick),
-                  ],
-                ),
-                bottomNavigationBar: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: GlassNavBar(
-                    currentIndex: tab,
-                    onTap: (next) => setState(() => tab = next),
-                    items: const [
-                      GlassNavItem(
-                        icon: Icons.home_outlined,
-                        activeIcon: Icons.home_rounded,
-                        label: '首页',
+                      const Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: EdgeBlur(height: 80, top: false),
                       ),
-                      GlassNavItem(
-                        icon: Icons.fitness_center_outlined,
-                        activeIcon: Icons.fitness_center_rounded,
-                        label: '训练',
-                      ),
-                      GlassNavItem(
-                        icon: Icons.grid_view_outlined,
-                        activeIcon: Icons.grid_view_rounded,
-                        label: '动作',
-                      ),
-                      GlassNavItem(
-                        icon: Icons.bar_chart_outlined,
-                        activeIcon: Icons.bar_chart_rounded,
-                        label: '数据',
-                      ),
+                      RestGlow(tick: glowTick),
                     ],
                   ),
-                ),
-              );
-            },
+                  bottomNavigationBar: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: GlassNavBar(
+                      currentIndex: tab,
+                      onTap: (next) => setState(() => tab = next),
+                      items: const [
+                        GlassNavItem(
+                          icon: Icons.home_outlined,
+                          activeIcon: Icons.home_rounded,
+                          label: '首页',
+                        ),
+                        GlassNavItem(
+                          icon: Icons.fitness_center_outlined,
+                          activeIcon: Icons.fitness_center_rounded,
+                          label: '训练',
+                        ),
+                        GlassNavItem(
+                          icon: Icons.grid_view_outlined,
+                          activeIcon: Icons.grid_view_rounded,
+                          label: '动作',
+                        ),
+                        GlassNavItem(
+                          icon: Icons.bar_chart_outlined,
+                          activeIcon: Icons.bar_chart_rounded,
+                          label: '数据',
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
           ),
         ),
       );
@@ -551,11 +555,25 @@ void main() {
       expect(find.text('01:29'), findsOneWidget);
       await tester.pumpAndSettle();
 
-      // Open sheet -> drives GlassRecede while open, returns to 0 on pop.
+      // Open sheet -> background GlassRecede recedes while modal sheet remains outside GlassRecede at full scale.
       await tester.tap(find.text('Show Sheet'));
       await tester.pumpAndSettle();
       expect(find.text('Recede Test Sheet'), findsOneWidget);
       expect(sheetRecede.value, greaterThan(0.9));
+      expect(
+        find.ancestor(
+          of: find.text('Recede Test Sheet'),
+          matching: find.byType(GlassRecede),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.ancestor(
+          of: find.text('Show Sheet'),
+          matching: find.byType(GlassRecede),
+        ),
+        findsOneWidget,
+      );
 
       Navigator.of(tester.element(find.text('Recede Test Sheet'))).pop();
       await tester.pumpAndSettle();
@@ -569,6 +587,75 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tab, greaterThanOrEqualTo(2));
+    },
+  );
+
+  testWidgets(
+    'FitnessRecordApp keeps modal sheets outside GlassRecede while background recedes',
+    (tester) async {
+      final repositories = FitnessRepositories.inMemory();
+
+      await tester.pumpWidget(
+        buildApp(
+          repositories: repositories,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () {
+                    showIronGlassSheet<void>(
+                      context: context,
+                      builder: (_) => const Padding(
+                        padding: EdgeInsets.all(20),
+                        child: Text('Recede Test Sheet'),
+                      ),
+                    );
+                  },
+                  child: const Text('Show Sheet'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.ancestor(
+          of: find.text('Show Sheet'),
+          matching: find.byType(GlassRecede),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Show Sheet'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Recede Test Sheet'), findsOneWidget);
+      expect(sheetRecede.value, greaterThan(0.9));
+      expect(
+        find.ancestor(
+          of: find.text('Recede Test Sheet'),
+          matching: find.byType(GlassRecede),
+        ),
+        findsNothing,
+      );
+
+      final bgTransform = tester.widget<Transform>(
+        find
+            .descendant(
+              of: find.byType(GlassRecede),
+              matching: find.byWidgetPredicate(
+                (w) => w is Transform && w.transform.storage[0] < 0.99,
+              ),
+            )
+            .first,
+      );
+      expect(bgTransform.transform.storage[0], lessThan(1.0));
+
+      Navigator.of(tester.element(find.text('Recede Test Sheet'))).pop();
+      await tester.pumpAndSettle();
+      expect(sheetRecede.value, closeTo(0.0, 1e-4));
     },
   );
 }

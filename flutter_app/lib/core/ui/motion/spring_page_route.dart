@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 
+import '../glass/glass_recede.dart';
 import 'iron_springs.dart';
 
 /// Page route driven by [IronSprings.standard], gracefully degrading to a
@@ -15,7 +16,7 @@ class SpringPageRoute<T> extends PageRouteBuilder<T> {
          transitionDuration: const Duration(milliseconds: 350),
          reverseTransitionDuration: const Duration(milliseconds: 300),
          pageBuilder: (context, animation, secondaryAnimation) =>
-             builder(context),
+             GlassRecede(child: builder(context)),
          transitionsBuilder: _buildTransition,
        );
 

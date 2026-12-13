@@ -27,10 +27,7 @@ class FitnessRecordApp extends ConsumerWidget {
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       themeMode: resolvedMode,
-      builder: (context, child) => GlassRecede(
-        child: child ?? const SizedBox.shrink(),
-      ),
-      home: home ?? const AppShellPage(),
+      home: GlassRecede(child: home ?? const AppShellPage()),
     );
   }
 }

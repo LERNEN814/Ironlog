@@ -18,11 +18,13 @@ final ValueNotifier<double?> edgeBlurRaster = ValueNotifier<double?>(null);
 
 /// Modal glass recession container inspired by GymMane (`glass_recede.dart`).
 ///
-/// Wraps the navigator inside `MaterialApp.builder`. When a modal glass sheet
-/// opens ([sheetRecede] > 0), the background page scales down to 92% with 32px
-/// rounded corners, paints anti-aliased corner wedges, and overlays a cached
-/// half-resolution blurred snapshot so modal opening/closing remains smooth at
-/// 60/120fps without running a full-screen per-frame `BackdropFilter`.
+/// Must wrap individual page routes (`MaterialApp.home` and [SpringPageRoute])
+/// rather than `MaterialApp.builder` (which wraps the root `Navigator` and
+/// would erroneously scale and blur modal sheets/dialogs pushed on its `Overlay`).
+/// When a modal glass sheet opens ([sheetRecede] > 0), the background page scales
+/// down to 92% with 32px rounded corners, paints anti-aliased corner wedges, and
+/// overlays a cached half-resolution blurred snapshot so modal opening/closing
+/// stays smooth at 60/120fps without per-frame full-screen `BackdropFilter`s.
 class GlassRecede extends StatefulWidget {
   const GlassRecede({
     super.key,
@@ -105,6 +107,7 @@ class GlassRecedeState extends State<GlassRecede> {
           _recede.value <= 0.001 ||
           !blurEffects ||
           !widget.enabled ||
+          !TickerMode.valuesOf(context).enabled ||
           (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
         edgeBlurRaster.value = null;
         return;
