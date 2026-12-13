@@ -13,6 +13,7 @@ import '../../core/settings/app_settings.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/ui/glass/glass_card.dart';
+import '../heatmap/presentation/gymmane/heat_palette.dart';
 import 'backup_actions.dart';
 
 /// Application settings screen for theme mode, weight unit, Bluetooth-first
@@ -216,6 +217,76 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                               .read(appSettingsProvider.notifier)
                               .setThemeMode(settings, selection.first);
                         },
+                      ),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 14),
+                        child: Divider(height: 1),
+                      ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('热力图体型', style: AppTypography.cardTitle),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '切换前后视肌肉解剖图轮廓',
+                                  style: AppTypography.caption.copyWith(
+                                    color: colors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          SegmentedButton<String>(
+                            showSelectedIcon: false,
+                            segments: const [
+                              ButtonSegment<String>(
+                                value: 'male',
+                                label: Text('男'),
+                              ),
+                              ButtonSegment<String>(
+                                value: 'female',
+                                label: Text('女'),
+                              ),
+                            ],
+                            selected: <String>{settings.bodyArtSex},
+                            onSelectionChanged: (selection) async {
+                              HapticFeedback.selectionClick();
+                              await ref
+                                  .read(appSettingsProvider.notifier)
+                                  .setBodyArtSex(settings, selection.first);
+                            },
+                          ),
+                        ],
+                      ),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 14),
+                        child: Divider(height: 1),
+                      ),
+                      Text('热力图配色', style: AppTypography.cardTitle),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final tone in kHeatTones)
+                            ChoiceChip(
+                              label: Text(localizedHeatToneLabel(tone)),
+                              selected: settings.heatmapTone == tone,
+                              selectedColor: colors.accent.withValues(
+                                alpha: 0.18,
+                              ),
+                              onSelected: (_) async {
+                                HapticFeedback.selectionClick();
+                                await ref
+                                    .read(appSettingsProvider.notifier)
+                                    .setHeatmapTone(settings, tone);
+                              },
+                            ),
+                        ],
                       ),
                       const Padding(
                         padding: EdgeInsets.symmetric(vertical: 14),

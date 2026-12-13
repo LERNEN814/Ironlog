@@ -41,6 +41,12 @@ class AppSettingsNotifier extends AsyncNotifier<AppSettings> {
   Future<bool> setThemeMode(AppSettings current, String mode) async =>
       _save(current.copyWith(themeMode: mode));
 
+  Future<bool> setBodyArtSex(AppSettings current, String sex) async =>
+      _save(current.copyWith(bodyArtSex: sex));
+
+  Future<bool> setHeatmapTone(AppSettings current, String tone) async =>
+      _save(current.copyWith(heatmapTone: tone));
+
   Future<bool> setDefaultTemplate(AppSettings current, String? id) async =>
       _save(
         id == null

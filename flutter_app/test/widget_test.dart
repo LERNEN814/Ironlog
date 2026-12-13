@@ -679,6 +679,8 @@ void main() {
                 true,
       );
       expect(actionFilter, findsOneWidget);
+      await tester.ensureVisible(actionFilter);
+      await tester.pumpAndSettle();
       await tester.tap(actionFilter);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);

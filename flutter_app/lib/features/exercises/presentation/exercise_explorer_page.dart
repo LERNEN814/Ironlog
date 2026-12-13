@@ -347,45 +347,39 @@ class _ExerciseExplorerPageState extends ConsumerState<ExerciseExplorerPage> {
                 children: [
                   Row(
                     children: [
-                      Text('点击肌群过滤动作', style: AppTypography.caption),
+                      Text('点击正面或背面肌群筛选动作', style: AppTypography.caption),
                       const Spacer(),
-                      SegmentedButton<MuscleView>(
-                        segments: const [
-                          ButtonSegment(
-                            value: MuscleView.front,
-                            label: Text('正面'),
-                          ),
-                          ButtonSegment(
-                            value: MuscleView.back,
-                            label: Text('背面'),
-                          ),
-                        ],
-                        selected: <MuscleView>{_heatmapView},
-                        onSelectionChanged: (selection) {
-                          setState(() => _heatmapView = selection.first);
-                        },
-                      ),
+                      if (_muscleFilter != null)
+                        TextButton(
+                          onPressed: () => _setMuscleFilter(null),
+                          child: const Text('重置'),
+                        ),
                     ],
                   ),
                   const SizedBox(height: 8),
-                  SizedBox(
-                    height: 190,
-                    child: Center(
-                      child: MuscleHeatmap(
-                        scores: _muscleFilter == null
-                            ? const <String, double>{}
-                            : <String, double>{_muscleFilter!: 1.0},
-                        activeView: _heatmapView,
-                        selectedRegionId: _muscleFilter,
-                        onRegionTap: (region) {
-                          HapticFeedback.selectionClick();
-                          _setMuscleFilter(
-                            _muscleFilter == region.groupId
-                                ? null
-                                : region.groupId,
-                          );
-                        },
-                      ),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 235),
+                    child: MuscleHeatmap(
+                      scores: const <String, double>{},
+                      pickerMode: true,
+                      bodyArtSex:
+                          (ref.watch(appSettingsProvider).valueOrNull ??
+                                  AppSettings.defaults)
+                              .bodyArtSex,
+                      tone:
+                          (ref.watch(appSettingsProvider).valueOrNull ??
+                                  AppSettings.defaults)
+                              .heatmapTone,
+                      activeView: _heatmapView,
+                      selectedRegionId: _muscleFilter,
+                      onRegionTap: (region) {
+                        HapticFeedback.selectionClick();
+                        _setMuscleFilter(
+                          _muscleFilter == region.groupId
+                              ? null
+                              : region.groupId,
+                        );
+                      },
                     ),
                   ),
                 ],

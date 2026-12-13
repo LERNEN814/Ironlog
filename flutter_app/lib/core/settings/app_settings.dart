@@ -16,6 +16,8 @@ class AppSettings {
     this.restVibrationEnabled = true,
     this.pinnedExerciseIds = const <String>[],
     this.exerciseRestSeconds = const <String, int>{},
+    this.bodyArtSex = 'male',
+    this.heatmapTone = 'ember',
   });
 
   static const int minRestSeconds = 30;
@@ -32,6 +34,8 @@ class AppSettings {
   final bool restVibrationEnabled;
   final List<String> pinnedExerciseIds;
   final Map<String, int> exerciseRestSeconds;
+  final String bodyArtSex;
+  final String heatmapTone;
 
   static const defaults = AppSettings();
 
@@ -47,6 +51,8 @@ class AppSettings {
     bool? restVibrationEnabled,
     List<String>? pinnedExerciseIds,
     Map<String, int>? exerciseRestSeconds,
+    String? bodyArtSex,
+    String? heatmapTone,
   }) => AppSettings(
     weightUnit: weightUnit ?? this.weightUnit,
     remindersEnabled: remindersEnabled ?? this.remindersEnabled,
@@ -62,6 +68,8 @@ class AppSettings {
     restVibrationEnabled: restVibrationEnabled ?? this.restVibrationEnabled,
     pinnedExerciseIds: pinnedExerciseIds ?? this.pinnedExerciseIds,
     exerciseRestSeconds: exerciseRestSeconds ?? this.exerciseRestSeconds,
+    bodyArtSex: _normalizeBodyArtSex(bodyArtSex ?? this.bodyArtSex),
+    heatmapTone: _normalizeHeatmapTone(heatmapTone ?? this.heatmapTone),
   );
 
   Map<String, Object?> toJson() => {
@@ -75,6 +83,8 @@ class AppSettings {
     'restVibrationEnabled': restVibrationEnabled,
     'pinnedExerciseIds': pinnedExerciseIds,
     'exerciseRestSeconds': exerciseRestSeconds,
+    'bodyArtSex': bodyArtSex,
+    'heatmapTone': heatmapTone,
   };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -131,8 +141,18 @@ class AppSettings {
       exerciseRestSeconds: parsedExerciseRest.isEmpty
           ? const <String, int>{}
           : Map<String, int>.unmodifiable(parsedExerciseRest),
+      bodyArtSex: _normalizeBodyArtSex(json['bodyArtSex']),
+      heatmapTone: _normalizeHeatmapTone(json['heatmapTone']),
     );
   }
+
+  static String _normalizeBodyArtSex(Object? raw) =>
+      raw == 'female' ? 'female' : 'male';
+
+  static String _normalizeHeatmapTone(Object? raw) => switch (raw) {
+    'green' || 'blue' || 'mono' || 'ember' => raw as String,
+    _ => 'ember',
+  };
 
   static List<String> _parseNonEmptyStrings(Object? raw) => raw is List
       ? raw.whereType<String>().where((id) => id.isNotEmpty).toList()
@@ -150,7 +170,9 @@ class AppSettings {
       other.restAlertMode == restAlertMode &&
       other.restVibrationEnabled == restVibrationEnabled &&
       _listEquals(other.pinnedExerciseIds, pinnedExerciseIds) &&
-      _mapEquals(other.exerciseRestSeconds, exerciseRestSeconds);
+      _mapEquals(other.exerciseRestSeconds, exerciseRestSeconds) &&
+      other.bodyArtSex == bodyArtSex &&
+      other.heatmapTone == heatmapTone;
 
   @override
   int get hashCode => Object.hash(
@@ -168,6 +190,8 @@ class AppSettings {
         (entry) => Object.hash(entry.key, entry.value),
       ),
     ),
+    bodyArtSex,
+    heatmapTone,
   );
 
   static bool _listEquals(List<String> left, List<String> right) {

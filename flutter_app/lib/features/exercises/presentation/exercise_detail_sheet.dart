@@ -14,9 +14,9 @@ import '../../../core/theme/app_typography.dart';
 import '../../../core/ui/glass/glass_card.dart';
 import '../../../core/ui/glass/glass_sheet.dart';
 import '../../analytics/domain/one_rm_calculator.dart';
-import '../../heatmap/domain/muscle_region.dart';
-import '../../heatmap/presentation/widgets/muscle_heatmap.dart';
-import '../data/exercise_catalog.dart';
+import '../../heatmap/domain/ironlog_muscle_mapping.dart';
+import '../../heatmap/presentation/gymmane/body_art.dart';
+import '../../heatmap/presentation/gymmane/body_map.dart';
 import 'exercise_localization.dart';
 import 'exercise_media_stage.dart';
 
@@ -74,7 +74,9 @@ class _ExerciseDetailSheetBody extends ConsumerWidget {
       sessions,
       exercise.id,
     );
-    final musclePreview = _buildMuscleScoresAndView(exercise.targetMuscleIds);
+    final mappedMuscles = mapExerciseTargetMuscles(exercise.targetMuscleIds);
+    final hasMappedMuscles =
+        mappedMuscles.primary.isNotEmpty || mappedMuscles.secondary.isNotEmpty;
     final maxSheetHeight = MediaQuery.sizeOf(context).height * 0.84;
 
     return ConstrainedBox(
@@ -176,14 +178,21 @@ class _ExerciseDetailSheetBody extends ConsumerWidget {
                     ),
                 ],
               ),
-              if (musclePreview.scores.isNotEmpty) ...[
+              if (hasMappedMuscles) ...[
                 const SizedBox(height: 12),
-                SizedBox(
-                  height: 170,
+                GlassCard(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 14,
+                  ),
+                  borderRadius: BorderRadius.circular(18),
                   child: Center(
-                    child: MuscleHeatmap(
-                      scores: musclePreview.scores,
-                      activeView: musclePreview.view,
+                    child: BodyZoneArt(
+                      muscles: mappedMuscles.primary,
+                      secondaryMuscles: mappedMuscles.secondary,
+                      height: 168,
+                      tone: settings.heatmapTone,
+                      art: bodyArtFor(settings.bodyArtSex),
                     ),
                   ),
                 ),
@@ -267,39 +276,6 @@ class _ExerciseDetailSheetBody extends ConsumerWidget {
       ),
     );
   }
-
-  _MusclePreviewConfig _buildMuscleScoresAndView(List<String> targetMuscleIds) {
-    final scores = <String, double>{};
-    MuscleView? firstView;
-
-    for (var i = 0; i < targetMuscleIds.length; i++) {
-      final raw = targetMuscleIds[i].trim().toLowerCase();
-      final mapped = exerciseMuscleAliases[raw] ?? raw;
-      final weight = i == 0 ? 1.0 : 0.55;
-      final region = muscleRegions
-          .where((r) => r.groupId == mapped)
-          .firstOrNull;
-      if (region != null) {
-        firstView ??= region.view;
-        final existing = scores[mapped] ?? 0.0;
-        if (weight > existing) {
-          scores[mapped] = weight;
-        }
-      }
-    }
-
-    return _MusclePreviewConfig(
-      scores: scores,
-      view: firstView ?? MuscleView.front,
-    );
-  }
-}
-
-class _MusclePreviewConfig {
-  const _MusclePreviewConfig({required this.scores, required this.view});
-
-  final Map<String, double> scores;
-  final MuscleView view;
 }
 
 class _InfoPill extends StatelessWidget {

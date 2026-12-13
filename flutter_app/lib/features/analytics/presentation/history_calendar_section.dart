@@ -21,6 +21,8 @@ import '../../../core/ui/glass/glass_card.dart';
 import '../../../core/ui/glass/glass_sheet.dart';
 import '../../exercises/data/exercise_dataset_loader.dart';
 import '../../exercises/presentation/exercise_localization.dart';
+import '../../heatmap/presentation/gymmane/calendar_heatmap.dart';
+import '../../heatmap/presentation/gymmane/heat_norm.dart';
 import '../../workout/application/weight_utils.dart';
 import '../../workout/presentation/routine_name_dialog.dart';
 import '../../workout/presentation/workout_launcher.dart';
@@ -442,6 +444,23 @@ class _HistoryCalendarSectionState
               }, childCount: sorted.length),
             ),
           ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 128),
+          sliver: SliverToBoxAdapter(
+            child: _ActivityHeatmapCard(
+              sessionsByDay: sessionsByDay,
+              heatmapTone: settings.heatmapTone,
+              colors: colors,
+              onSelectDay: (day) {
+                HapticFeedback.selectionClick();
+                setState(() {
+                  _selectedDay = _selectedDay == day ? null : day;
+                  _month = DateTime(day.year, day.month);
+                });
+              },
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -1367,6 +1386,100 @@ class _InlineErrorCard extends StatelessWidget {
             onPressed: onRetry,
             icon: const Icon(Icons.refresh_rounded),
             label: const Text('重试'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActivityHeatmapCard extends StatelessWidget {
+  const _ActivityHeatmapCard({
+    required this.sessionsByDay,
+    required this.heatmapTone,
+    required this.colors,
+    required this.onSelectDay,
+  });
+
+  final Map<DateTime, List<WorkoutSession>> sessionsByDay;
+  final String heatmapTone;
+  final AppColors colors;
+  final ValueChanged<DateTime> onSelectDay;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final todayLocal = DateTime(now.year, now.month, now.day);
+    final thisMonday = todayLocal.subtract(
+      Duration(days: todayLocal.weekday - 1),
+    );
+    final firstLocal = thisMonday.subtract(const Duration(days: 11 * 7));
+    final firstUtc = dayKey(firstLocal);
+    final todayUtc = dayKey(todayLocal);
+
+    final gridDays = List<DateTime>.generate(
+      12 * 7,
+      (i) => shiftDays(firstUtc, i),
+    );
+    final pastDays = <DateTime>[
+      for (final d in gridDays)
+        if (!d.isAfter(todayUtc)) d,
+    ];
+
+    final load = <DateTime, double>{};
+    final active = <DateTime>{};
+    for (final entry in sessionsByDay.entries) {
+      final completed = entry.value.where((s) => s.isCompleted).toList();
+      if (completed.isEmpty) continue;
+      final key = dayKey(entry.key);
+      active.add(key);
+      final dayVol = completed.fold<double>(
+        0,
+        (sum, s) => sum + s.totalVolume,
+      );
+      if (dayVol > 0) {
+        load[key] = dayVol;
+      }
+    }
+
+    final rawLevels = heatLevelsForPeriod(
+      days: pastDays,
+      load: load,
+      active: active,
+    );
+    final paddedLevels = <int>[
+      ...rawLevels,
+      for (var i = pastDays.length; i < gridDays.length; i++) -1,
+    ];
+
+    return GlassCard(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      borderRadius: BorderRadius.circular(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text('近 12 周训练热力格子', style: AppTypography.cardTitle),
+              const Spacer(),
+              HeatmapLegend(
+                tone: heatmapTone,
+                lowLabel: '少',
+                highLabel: '多',
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          CalendarHeatmap(
+            levels: paddedLevels,
+            firstDay: firstUtc,
+            labels: true,
+            tone: heatmapTone,
+            onTapDay: (index) {
+              if (index < 0 || index >= pastDays.length) return;
+              final utc = pastDays[index];
+              onSelectDay(DateTime(utc.year, utc.month, utc.day));
+            },
           ),
         ],
       ),

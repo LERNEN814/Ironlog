@@ -165,6 +165,8 @@ class _HomePageState extends ConsumerState<HomePage> {
                   customRange: _customRange,
                   activeView: _activeView,
                   scores: scores,
+                  bodyArtSex: settings.bodyArtSex,
+                  heatmapTone: settings.heatmapTone,
                   selectedRegion: selectedRegion,
                   selectedScore: selectedScore,
                   selectedSetsCount: selectedSetsCount,
@@ -412,6 +414,8 @@ class _HeatmapHeroCard extends StatelessWidget {
     required this.customRange,
     required this.activeView,
     required this.scores,
+    required this.bodyArtSex,
+    required this.heatmapTone,
     required this.selectedRegion,
     required this.selectedScore,
     required this.selectedSetsCount,
@@ -426,6 +430,8 @@ class _HeatmapHeroCard extends StatelessWidget {
   final DateTimeRange? customRange;
   final MuscleView activeView;
   final Map<String, double> scores;
+  final String bodyArtSex;
+  final String heatmapTone;
   final MuscleRegion? selectedRegion;
   final double selectedScore;
   final int selectedSetsCount;
@@ -505,6 +511,10 @@ class _HeatmapHeroCard extends StatelessWidget {
             scores: scores,
             activeView: activeView,
             selectedRegionId: selectedRegion?.regionId,
+            bodyArtSex: bodyArtSex,
+            tone: heatmapTone,
+            showViewLabels: false,
+            showLegend: true,
             onRegionTap: onRegionTap,
           ),
           AnimatedSize(
