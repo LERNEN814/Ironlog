@@ -4,44 +4,56 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
-import android.media.AudioFormat
 import android.media.AudioManager
-import android.media.AudioTrack
+import android.media.MediaPlayer
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.PI
-import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Synthesizes and plays the IronLog rest-completion chime over `USAGE_MEDIA`
- * with transient ducking focus, gated on connected headsets in `headphoneOnly`
- * mode so cues never unexpectedly play through the phone speaker.
+ * Synthesizes and plays a cached 48kHz stereo harmonic WAV rest-completion chime
+ * via Android `MediaPlayer` over `USAGE_MEDIA` with transient ducking focus.
+ *
+ * Leading and trailing silence ensures Bluetooth A2DP sinks wake and flush the
+ * entire chime before audio focus is released.
  */
 object RestCuePlayer {
-    private const val SAMPLE_RATE = 44100
-    private const val NOTE_ONE_DURATION_MS = 200
-    private const val NOTE_TWO_DURATION_MS = 250
-    private const val TOTAL_DURATION_MS = NOTE_ONE_DURATION_MS + NOTE_TWO_DURATION_MS
-    private const val FOCUS_RELEASE_DELAY_MS = 150L
-    private const val NOTE_ONE_HZ = 880.0
-    private const val NOTE_TWO_HZ = 1320.0
-    private const val PEAK_AMPLITUDE = 0.40
+    private const val SAMPLE_RATE = 48_000
+    private const val CHANNELS = 2
+    private const val BYTES_PER_FRAME = CHANNELS * 2
+    private const val LEAD_SILENCE_MS = 120
+    private const val NOTE_ONE_DURATION_MS = 380
+    private const val GAP_MS = 40
+    private const val NOTE_TWO_DURATION_MS = 530
+    private const val TAIL_SILENCE_MS = 350
+    private const val TOTAL_DURATION_MS =
+        LEAD_SILENCE_MS + NOTE_ONE_DURATION_MS + GAP_MS + NOTE_TWO_DURATION_MS + TAIL_SILENCE_MS
+    private const val SAFETY_CLEANUP_TIMEOUT_MS = 4000L
+
+    private const val NOTE_ONE_HZ = 1046.5 // C6
+    private const val NOTE_TWO_HZ = 1568.0 // G6
+    private const val CHIME_FILE_NAME = "ironlog_rest_chime_v2.wav"
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val playbackLock = Any()
+    private val wavLock = Any()
 
-    private var activeTrack: AudioTrack? = null
+    private var activePlayer: MediaPlayer? = null
     private var activeAudioManager: AudioManager? = null
     private var activeFocusRequest: AudioFocusRequest? = null
     private var activeCleanupRunnable: Runnable? = null
-
-    private val chimeSamples: ShortArray by lazy { synthesizeDualToneChime() }
 
     /**
      * Returns true when a Bluetooth, wired, USB, or BLE headset/hearing device
@@ -55,6 +67,7 @@ object RestCuePlayer {
         for (device in outputs) {
             when (device.type) {
                 AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
                 AudioDeviceInfo.TYPE_WIRED_HEADSET,
                 AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> return true
                 else -> {
@@ -102,67 +115,79 @@ object RestCuePlayer {
     private fun playSynthesizedChime(appContext: Context) {
         val audioManager =
             appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val wavFile = ensureChimeWavFile(appContext) ?: return
+
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
             .build()
-
-        val audioFormat = AudioFormat.Builder()
-            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-            .setSampleRate(SAMPLE_RATE)
-            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-            .build()
-
-        val samples = chimeSamples
-        val bufferSizeBytes = samples.size * 2
 
         synchronized(playbackLock) {
             releaseActivePlaybackLocked()
 
             val focusRequest = requestTransientDuckFocus(audioManager, audioAttributes)
-            val track = try {
-                AudioTrack.Builder()
-                    .setAudioAttributes(audioAttributes)
-                    .setAudioFormat(audioFormat)
-                    .setBufferSizeInBytes(bufferSizeBytes)
-                    .setTransferMode(AudioTrack.MODE_STATIC)
-                    .build()
+            val player = MediaPlayer()
+            try {
+                player.setAudioAttributes(audioAttributes)
+                player.setDataSource(wavFile.absolutePath)
+                player.setVolume(1.0f, 1.0f)
+                player.prepare()
             } catch (_: Exception) {
+                try {
+                    player.release()
+                } catch (_: Exception) {
+                }
                 abandonFocus(audioManager, focusRequest)
                 return
             }
 
-            if (track.state != AudioTrack.STATE_INITIALIZED) {
-                track.release()
-                abandonFocus(audioManager, focusRequest)
-                return
-            }
-
-            val written = track.write(samples, 0, samples.size)
-            if (written <= 0) {
-                track.release()
-                abandonFocus(audioManager, focusRequest)
-                return
-            }
-
-            activeTrack = track
+            activePlayer = player
             activeAudioManager = audioManager
             activeFocusRequest = focusRequest
 
+            player.setOnCompletionListener { finished ->
+                synchronized(playbackLock) {
+                    if (activePlayer === finished) {
+                        releaseActivePlaybackLocked()
+                    } else {
+                        try {
+                            finished.release()
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+            }
+
+            player.setOnErrorListener { errored, _, _ ->
+                synchronized(playbackLock) {
+                    if (activePlayer === errored) {
+                        releaseActivePlaybackLocked()
+                    } else {
+                        try {
+                            errored.release()
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+                true
+            }
+
             try {
-                track.play()
-            } catch (_: IllegalStateException) {
+                player.start()
+            } catch (_: Exception) {
                 releaseActivePlaybackLocked()
                 return
             }
 
-            val cleanup = Runnable {
+            val safetyCleanup = Runnable {
                 synchronized(playbackLock) {
-                    releaseActivePlaybackLocked()
+                    if (activePlayer === player) {
+                        releaseActivePlaybackLocked()
+                    }
                 }
             }
-            activeCleanupRunnable = cleanup
-            mainHandler.postDelayed(cleanup, TOTAL_DURATION_MS + FOCUS_RELEASE_DELAY_MS)
+            activeCleanupRunnable = safetyCleanup
+            mainHandler.postDelayed(safetyCleanup, SAFETY_CLEANUP_TIMEOUT_MS)
         }
     }
 
@@ -170,21 +195,25 @@ object RestCuePlayer {
         activeCleanupRunnable?.let { mainHandler.removeCallbacks(it) }
         activeCleanupRunnable = null
 
-        activeTrack?.let { track ->
+        activePlayer?.let { player ->
             try {
-                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                    track.stop()
+                if (player.isPlaying) {
+                    player.stop()
                 }
             } catch (_: IllegalStateException) {
-                // Ignore if track already stopped.
+                // Ignore if player already stopped.
             }
             try {
-                track.release()
+                player.reset()
+            } catch (_: Exception) {
+            }
+            try {
+                player.release()
             } catch (_: Exception) {
                 // Ignore release errors on teardown.
             }
         }
-        activeTrack = null
+        activePlayer = null
 
         activeAudioManager?.let { manager ->
             abandonFocus(manager, activeFocusRequest)
@@ -263,42 +292,126 @@ object RestCuePlayer {
         }
     }
 
-    private fun synthesizeDualToneChime(): ShortArray {
-        val noteOneSamples = (SAMPLE_RATE * NOTE_ONE_DURATION_MS) / 1000
-        val noteTwoSamples = (SAMPLE_RATE * NOTE_TWO_DURATION_MS) / 1000
-        val output = ShortArray(noteOneSamples + noteTwoSamples)
-
-        writeHannWindowedNote(
-            output = output,
-            offset = 0,
-            sampleCount = noteOneSamples,
-            frequencyHz = NOTE_ONE_HZ,
-        )
-        writeHannWindowedNote(
-            output = output,
-            offset = noteOneSamples,
-            sampleCount = noteTwoSamples,
-            frequencyHz = NOTE_TWO_HZ,
-        )
-        return output
+    private fun ensureChimeWavFile(appContext: Context): File? {
+        val totalFrames = (SAMPLE_RATE * TOTAL_DURATION_MS) / 1000
+        val expectedLength = 44L + totalFrames * BYTES_PER_FRAME
+        val target = File(appContext.cacheDir, CHIME_FILE_NAME)
+        synchronized(wavLock) {
+            if (target.exists() && target.length() == expectedLength) {
+                return target
+            }
+            return try {
+                val wavBytes = synthesizeStereoHarmonicWav(totalFrames)
+                FileOutputStream(target).use { out ->
+                    out.write(wavBytes)
+                    out.flush()
+                }
+                target
+            } catch (_: Exception) {
+                null
+            }
+        }
     }
 
-    private fun writeHannWindowedNote(
-        output: ShortArray,
-        offset: Int,
-        sampleCount: Int,
-        frequencyHz: Double,
-    ) {
-        if (sampleCount <= 1) return
-        val maxSample = Short.MAX_VALUE * PEAK_AMPLITUDE
-        val denom = (sampleCount - 1).toDouble()
-        for (i in 0 until sampleCount) {
-            val t = i.toDouble() / SAMPLE_RATE
-            val hann = 0.5 * (1.0 - cos((2.0 * PI * i) / denom))
-            val sample = sin(2.0 * PI * frequencyHz * t) * hann * maxSample
-            output[offset + i] = sample.roundToInt()
+    private fun synthesizeStereoHarmonicWav(totalFrames: Int): ByteArray {
+        val leadFrames = (SAMPLE_RATE * LEAD_SILENCE_MS) / 1000
+        val noteOneFrames = (SAMPLE_RATE * NOTE_ONE_DURATION_MS) / 1000
+        val gapFrames = (SAMPLE_RATE * GAP_MS) / 1000
+        val noteTwoFrames = (SAMPLE_RATE * NOTE_TWO_DURATION_MS) / 1000
+
+        val mono = DoubleArray(totalFrames)
+        writeHarmonicBell(
+            output = mono,
+            startFrame = leadFrames,
+            frameCount = noteOneFrames,
+            frequencyHz = NOTE_ONE_HZ,
+            peakAmplitude = 0.90,
+            decayRate = 6.5,
+        )
+        writeHarmonicBell(
+            output = mono,
+            startFrame = leadFrames + noteOneFrames + gapFrames,
+            frameCount = noteTwoFrames,
+            frequencyHz = NOTE_TWO_HZ,
+            peakAmplitude = 0.92,
+            decayRate = 5.0,
+        )
+
+        val pcmDataSize = totalFrames * BYTES_PER_FRAME
+        val buffer = ByteBuffer.allocate(44 + pcmDataSize).order(ByteOrder.LITTLE_ENDIAN)
+
+        // RIFF/WAVE header
+        buffer.put('R'.code.toByte())
+        buffer.put('I'.code.toByte())
+        buffer.put('F'.code.toByte())
+        buffer.put('F'.code.toByte())
+        buffer.putInt(36 + pcmDataSize)
+        buffer.put('W'.code.toByte())
+        buffer.put('A'.code.toByte())
+        buffer.put('V'.code.toByte())
+        buffer.put('E'.code.toByte())
+
+        // fmt chunk
+        buffer.put('f'.code.toByte())
+        buffer.put('m'.code.toByte())
+        buffer.put('t'.code.toByte())
+        buffer.put(' '.code.toByte())
+        buffer.putInt(16)
+        buffer.putShort(1) // PCM
+        buffer.putShort(CHANNELS.toShort())
+        buffer.putInt(SAMPLE_RATE)
+        buffer.putInt(SAMPLE_RATE * BYTES_PER_FRAME)
+        buffer.putShort(BYTES_PER_FRAME.toShort())
+        buffer.putShort(16) // Bits per sample
+
+        // data chunk
+        buffer.put('d'.code.toByte())
+        buffer.put('a'.code.toByte())
+        buffer.put('t'.code.toByte())
+        buffer.put('a'.code.toByte())
+        buffer.putInt(pcmDataSize)
+
+        for (i in 0 until totalFrames) {
+            val sample = (mono[i].coerceIn(-1.0, 1.0) * Short.MAX_VALUE)
+                .roundToInt()
                 .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
                 .toShort()
+            buffer.putShort(sample)
+            buffer.putShort(sample)
+        }
+        return buffer.array()
+    }
+
+    private fun writeHarmonicBell(
+        output: DoubleArray,
+        startFrame: Int,
+        frameCount: Int,
+        frequencyHz: Double,
+        peakAmplitude: Double,
+        decayRate: Double,
+    ) {
+        if (frameCount <= 1) return
+        val attackSeconds = 0.006
+        val tailFadeFrames = min(frameCount, (SAMPLE_RATE * 0.025).toInt())
+        val twoPiF = 2.0 * PI * frequencyHz
+        for (i in 0 until frameCount) {
+            val idx = startFrame + i
+            if (idx >= output.size) break
+            val t = i.toDouble() / SAMPLE_RATE
+            val a = min(1.0, t / attackSeconds)
+            val attack = a * a * (3.0 - 2.0 * a)
+            val decay = exp(-t * decayRate)
+            val endFade = if (i >= frameCount - tailFadeFrames) {
+                (frameCount - 1 - i).toDouble() / tailFadeFrames
+            } else {
+                1.0
+            }
+            val wave = (
+                sin(twoPiF * t) +
+                    0.45 * sin(2.0 * twoPiF * t) +
+                    0.18 * sin(3.0 * twoPiF * t)
+                ) / 1.63
+            output[idx] += wave * peakAmplitude * attack * decay * endFade
         }
     }
 }

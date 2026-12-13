@@ -60,6 +60,25 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       );
       if (!mounted) return;
       setState(() => _headsetConnected = connected);
+
+      String? notice;
+      switch (settings.restAlertMode) {
+        case RestAlertMode.headphoneOnly:
+          if (!connected) {
+            notice = '未检测到耳机：当前仅触发震动。连接蓝牙/有线耳机或切换为「媒体通道自动」可试听提示音。';
+          }
+        case RestAlertMode.vibrateOnly:
+          notice = '当前为「仅震动」模式，未播放音频。';
+        case RestAlertMode.silent:
+          notice = '当前为「静音」模式。';
+        case RestAlertMode.mediaAuto:
+          break;
+      }
+      if (notice != null) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(notice)));
+      }
     } finally {
       if (mounted) {
         setState(() => _previewingCue = false);
