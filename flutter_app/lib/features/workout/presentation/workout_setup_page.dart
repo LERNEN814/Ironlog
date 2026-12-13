@@ -275,6 +275,17 @@ class _WorkoutSetupPageState extends ConsumerState<WorkoutSetupPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<AsyncValue<AppSettings>>(appSettingsProvider, (previous, next) {
+      final nextUnit = next.valueOrNull?.weightUnit;
+      if (nextUnit == null || _seededUnit == null || _seededUnit == nextUnit) {
+        return;
+      }
+      for (final draft in _drafts.values) {
+        draft.convertDisplayUnit(from: _seededUnit!, to: nextUnit);
+      }
+      _seededUnit = nextUnit;
+    });
+
     final colors = AppColors.of(context);
     final settings =
         ref.watch(appSettingsProvider).valueOrNull ?? AppSettings.defaults;
@@ -283,12 +294,6 @@ class _WorkoutSetupPageState extends ConsumerState<WorkoutSetupPage> {
         const <WorkoutSession>[];
 
     final weightUnit = settings.weightUnit;
-    if (_seededUnit != null && _seededUnit != weightUnit) {
-      for (final draft in _drafts.values) {
-        draft.convertDisplayUnit(from: _seededUnit!, to: weightUnit);
-      }
-      _seededUnit = weightUnit;
-    }
 
     final pinnedIds = settings.pinnedExerciseIds.toSet();
     final usageStats = computeExerciseUsageStats(sessions);

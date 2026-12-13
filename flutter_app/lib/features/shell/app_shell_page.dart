@@ -120,7 +120,14 @@ class AppShellPageState extends ConsumerState<AppShellPage> {
                 onOpenSettings: openSettings,
               ),
               const WorkoutTabPage(),
-              ExerciseExplorerPage(initialMuscleFilter: _exerciseMuscleFilter),
+              ExerciseExplorerPage(
+                initialMuscleFilter: _exerciseMuscleFilter,
+                onMuscleFilterChanged: (value) {
+                  if (_exerciseMuscleFilter != value) {
+                    setState(() => _exerciseMuscleFilter = value);
+                  }
+                },
+              ),
               AnalyticsTabPage(
                 initialSegment: _analyticsSegment,
                 onSegmentChanged: (segment) {

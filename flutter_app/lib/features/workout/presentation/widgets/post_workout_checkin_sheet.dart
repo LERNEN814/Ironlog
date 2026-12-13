@@ -113,6 +113,7 @@ class _PostWorkoutCheckinSheetState extends State<PostWorkoutCheckinSheet> {
   int? _energyLevel;
   bool _saveAsRoutine = false;
   String? _routineError;
+  String? _submitError;
   bool _saving = false;
   WorkoutSession? _savedSession;
 
@@ -148,22 +149,33 @@ class _PostWorkoutCheckinSheetState extends State<PostWorkoutCheckinSheet> {
     setState(() {
       _saving = true;
       _routineError = null;
+      _submitError = null;
     });
 
     final trimmedNotes = _notesController.text.trim();
-    final saved = await widget.onSubmit(
-      sleepQuality: includeRatings ? _sleepQuality : null,
-      energyLevel: includeRatings ? _energyLevel : null,
-      notes: trimmedNotes.isEmpty ? null : trimmedNotes,
-      routineName: routineName,
-    );
+    try {
+      final saved = await widget.onSubmit(
+        sleepQuality: includeRatings ? _sleepQuality : null,
+        energyLevel: includeRatings ? _energyLevel : null,
+        notes: trimmedNotes.isEmpty ? null : trimmedNotes,
+        routineName: routineName,
+      );
 
-    if (!mounted) return;
-    HapticFeedback.heavyImpact();
-    setState(() {
-      _saving = false;
-      _savedSession = saved;
-    });
+      if (!mounted) return;
+      HapticFeedback.heavyImpact();
+      setState(() {
+        _saving = false;
+        _savedSession = saved;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _submitError = '保存失败，请重试。');
+      }
+    } finally {
+      if (mounted && _savedSession == null) {
+        setState(() => _saving = false);
+      }
+    }
   }
 
   @override
@@ -288,6 +300,18 @@ class _PostWorkoutCheckinSheetState extends State<PostWorkoutCheckinSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (_submitError != null) ...[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    _submitError!,
+                    textAlign: TextAlign.center,
+                    style: AppTypography.caption.copyWith(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+              ],
               FilledButton(
                 onPressed: _saving ? null : () => _submit(includeRatings: true),
                 style: FilledButton.styleFrom(

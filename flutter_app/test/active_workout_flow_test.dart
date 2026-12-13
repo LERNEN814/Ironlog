@@ -946,4 +946,130 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'ActiveWorkoutPage system back pauses session and stops running rest timer',
+    (tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 3.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final repositories = FitnessRepositories.inMemory();
+      final bench = _exercise(
+        id: 'back-pause-bench',
+        name: '杠铃卧推',
+        defaultSets: 2,
+        defaultReps: 10,
+      );
+
+      late ProviderContainer container;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            fitnessRepositoriesProvider.overrideWithValue(repositories),
+            exerciseDatasetProvider.overrideWith((ref) async => [bench]),
+            restAudioBridgeProvider.overrideWithValue(
+              const _NoopRestAudioBridge(),
+            ),
+          ],
+          child: FitnessRecordApp(
+            home: Builder(
+              builder: (context) {
+                container = ProviderScope.containerOf(context);
+                return Scaffold(
+                  body: Center(
+                    child: FilledButton(
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => ActiveWorkoutPage(
+                            exercises: [
+                              WorkoutRoutineExercise(
+                                exerciseSnapshot: bench,
+                                defaultSets: 2,
+                                defaultReps: 10,
+                                defaultWeight: 60,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      child: const Text('进入训练'),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('进入训练'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ActiveWorkoutPage), findsOneWidget);
+
+      final firstCheck = find.byWidgetPredicate(
+        (widget) =>
+            widget.key is ValueKey<String> &&
+            (widget.key! as ValueKey<String>).value.startsWith('set-check-'),
+      );
+      await tester.tap(firstCheck.first);
+      await tester.pump();
+      expect(container.read(restTimerProvider).isRunning, isTrue);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ActiveWorkoutPage), findsNothing);
+      final sessions = await repositories.workoutSessions.list();
+      expect(sessions, hasLength(1));
+      expect(sessions.single.status, 'paused');
+      expect(container.read(restTimerProvider).isRunning, isFalse);
+      expect(container.read(restTimerProvider).isActive, isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'PostWorkoutCheckinSheet unlocks saving and renders inline error when onSubmit throws',
+    (tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 3.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PostWorkoutCheckinSheet(
+              priorSessions: const <WorkoutSession>[],
+              weightUnit: WeightUnit.kg,
+              exerciseNamesById: const <String, String>{},
+              onSubmit:
+                  ({
+                    int? sleepQuality,
+                    int? energyLevel,
+                    String? notes,
+                    String? routineName,
+                  }) async {
+                    throw StateError('disk full');
+                  },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('完成并保存'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('保存失败，请重试。'), findsOneWidget);
+      final submitButton = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, '完成并保存'),
+      );
+      expect(submitButton.onPressed, isNotNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

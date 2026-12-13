@@ -52,6 +52,7 @@ abstract final class BackupActions {
             ),
           );
 
+    final messenger = ScaffoldMessenger.maybeOf(context);
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -97,8 +98,8 @@ abstract final class BackupActions {
                 await Clipboard.setData(ClipboardData(text: content));
                 if (dialogContext.mounted) {
                   Navigator.pop(dialogContext);
-                  ScaffoldMessenger.of(dialogContext)
-                    ..clearSnackBars()
+                  messenger
+                    ?..clearSnackBars()
                     ..showSnackBar(const SnackBar(content: Text('已复制导出内容')));
                 }
               } on Object {

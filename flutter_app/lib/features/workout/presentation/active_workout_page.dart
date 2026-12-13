@@ -69,6 +69,7 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
   int? _energyLevel;
   var _current = 0;
   var _isDragging = false;
+  var _isPausing = false;
 
   @override
   void initState() {
@@ -363,11 +364,24 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
     return session;
   }
 
+  void _popIfPossible() {
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.pop();
+    }
+  }
+
   Future<void> _pauseWorkout() async {
-    unawaited(ref.read(restTimerProvider.notifier).skip());
-    await _persist(status: _status == 'completed' ? 'completed' : 'paused');
-    if (!mounted) return;
-    Navigator.of(context).maybePop();
+    if (_isPausing) return;
+    _isPausing = true;
+    try {
+      unawaited(ref.read(restTimerProvider.notifier).skip());
+      await _persist(status: _status == 'completed' ? 'completed' : 'paused');
+      if (!mounted) return;
+      _popIfPossible();
+    } finally {
+      _isPausing = false;
+    }
   }
 
   void _reorderExercises(String draggedId, String targetId) {
@@ -803,7 +817,7 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
       unawaited(ref.read(restTimerProvider.notifier).skip());
       await _persist(status: 'completed');
       if (!mounted) return;
-      Navigator.of(context).maybePop();
+      _popIfPossible();
       return;
     }
 
@@ -853,7 +867,7 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
     );
 
     if (didSave && mounted) {
-      Navigator.of(context).maybePop();
+      _popIfPossible();
     }
   }
 
@@ -905,23 +919,35 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
         ? widget.sessionTitle!
         : '正在训练';
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(titleText),
-            const Text('逐组完成，动作会自动推进', style: TextStyle(fontSize: 12)),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: '暂停并退出训练',
-            icon: const Icon(Icons.close_rounded),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          unawaited(_pauseWorkout());
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: IconButton(
+            tooltip: '暂停并返回',
+            icon: const Icon(Icons.arrow_back_rounded),
             onPressed: _pauseWorkout,
           ),
-        ],
-      ),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(titleText),
+              const Text('逐组完成，动作会自动推进', style: TextStyle(fontSize: 12)),
+            ],
+          ),
+          actions: [
+            IconButton(
+              tooltip: '暂停并退出训练',
+              icon: const Icon(Icons.close_rounded),
+              onPressed: _pauseWorkout,
+            ),
+          ],
+        ),
       body: Column(
         children: [
           Expanded(
@@ -998,6 +1024,7 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
           _WorkoutActionBar(onPause: _pauseWorkout, onComplete: _finishWorkout),
         ],
       ),
+    ),
     );
   }
 }

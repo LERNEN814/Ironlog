@@ -539,6 +539,124 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'Clearing muscle filter in ExerciseExplorerPage allows re-filtering same muscle from HomePage',
+    (tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 3.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final repositories = FitnessRepositories.inMemory();
+      final now = DateTime(2026, 12, 10);
+      await repositories.exerciseTemplates.save(
+        ExerciseTemplate(
+          id: 'ex-bench-repeat',
+          name: 'barbell bench press',
+          bodyPart: 'chest',
+          equipment: 'barbell',
+          targetMuscleIds: const ['pectorals'],
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      await repositories.exerciseTemplates.save(
+        ExerciseTemplate(
+          id: 'ex-squat-repeat',
+          name: 'barbell full squat',
+          bodyPart: 'upper legs',
+          equipment: 'barbell',
+          targetMuscleIds: const ['quadriceps'],
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            fitnessRepositoriesProvider.overrideWithValue(repositories),
+            exerciseDatasetProvider.overrideWith((ref) async => const []),
+            restAudioBridgeProvider.overrideWithValue(
+              const _NoopRestAudioBridge(),
+            ),
+          ],
+          child: const FitnessRecordApp(home: AppShellPage()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final pectoralRegion = muscleRegions.firstWhere(
+        (r) => r.groupId == 'pectorals',
+      );
+      final heatmapRect = tester.getRect(
+        find.descendant(
+          of: find.byType(MuscleHeatmap),
+          matching: find.byType(AspectRatio),
+        ),
+      );
+      final pectoralCenter = Offset(
+        heatmapRect.left +
+            pectoralRegion.focus.dx *
+                heatmapRect.width /
+                MuscleRegion.designSize.width,
+        heatmapRect.top +
+            pectoralRegion.focus.dy *
+                heatmapRect.height /
+                MuscleRegion.designSize.height,
+      );
+
+      // 1. Tap pectorals on Home -> jump to Explorer filtered to pectorals.
+      await tester.tapAt(pectoralCenter);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('去练该部位动作'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(InputChip), findsOneWidget);
+      expect(find.text('杠铃卧推'), findsOneWidget);
+      expect(find.text('杠铃深蹲'), findsNothing);
+
+      // 2. Clear filter chip in Explorer -> both exercises visible.
+      await tester.tap(
+        find.descendant(
+          of: find.byType(InputChip),
+          matching: find.byType(Icon),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(InputChip), findsNothing);
+      expect(find.text('杠铃卧推'), findsOneWidget);
+      expect(find.text('杠铃深蹲'), findsOneWidget);
+
+      // 3. Return to Home -> tap pectorals (toggles off then back on) -> jump to Explorer -> pectorals active again.
+      await tester.tap(
+        find.descendant(
+          of: find.byType(GlassNavBar),
+          matching: find.text('首页'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tapAt(pectoralCenter);
+      await tester.pumpAndSettle();
+      if (find.text('去练该部位动作').evaluate().isEmpty) {
+        await tester.tapAt(pectoralCenter);
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text('去练该部位动作'));
+      await tester.pumpAndSettle();
+
+      final explorer = tester.widget<ExerciseExplorerPage>(
+        find.byType(ExerciseExplorerPage),
+      );
+      expect(explorer.initialMuscleFilter, 'pectorals');
+      expect(find.byType(InputChip), findsOneWidget);
+      expect(find.text('杠铃卧推'), findsOneWidget);
+      expect(find.text('杠铃深蹲'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 class _ThemeProbe extends StatelessWidget {

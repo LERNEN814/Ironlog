@@ -59,11 +59,13 @@ class ExerciseExplorerPage extends ConsumerStatefulWidget {
   const ExerciseExplorerPage({
     super.key,
     this.initialMuscleFilter,
+    this.onMuscleFilterChanged,
     this.showAppBar = true,
     this.onPickExercise,
   });
 
   final String? initialMuscleFilter;
+  final ValueChanged<String?>? onMuscleFilterChanged;
   final bool showAppBar;
   final ValueChanged<ExerciseTemplate>? onPickExercise;
 
@@ -114,6 +116,16 @@ class _ExerciseExplorerPageState extends ConsumerState<ExerciseExplorerPage> {
     final trimmed = raw?.trim().toLowerCase();
     if (trimmed == null || trimmed.isEmpty) return null;
     return exerciseMuscleAliases[trimmed] ?? trimmed;
+  }
+
+  void _setMuscleFilter(String? next) {
+    final normalized = _normalizeMuscle(next);
+    if (_muscleFilter == normalized) return;
+    setState(() {
+      _muscleFilter = normalized;
+      _syncHeatmapViewForMuscle(normalized);
+    });
+    widget.onMuscleFilterChanged?.call(normalized);
   }
 
   @override
@@ -367,11 +379,11 @@ class _ExerciseExplorerPageState extends ConsumerState<ExerciseExplorerPage> {
                         selectedRegionId: _muscleFilter,
                         onRegionTap: (region) {
                           HapticFeedback.selectionClick();
-                          setState(() {
-                            _muscleFilter = _muscleFilter == region.groupId
+                          _setMuscleFilter(
+                            _muscleFilter == region.groupId
                                 ? null
-                                : region.groupId;
-                          });
+                                : region.groupId,
+                          );
                         },
                       ),
                     ),
@@ -394,7 +406,7 @@ class _ExerciseExplorerPageState extends ConsumerState<ExerciseExplorerPage> {
                 const SizedBox(width: 8),
                 InputChip(
                   label: Text(localizedMuscleName(_muscleFilter!)),
-                  onDeleted: () => setState(() => _muscleFilter = null),
+                  onDeleted: () => _setMuscleFilter(null),
                   visualDensity: VisualDensity.compact,
                 ),
               ],
