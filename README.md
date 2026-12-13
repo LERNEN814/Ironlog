@@ -1,141 +1,113 @@
 # IronLog
 
-## Flutter v1.0.0 更新
+**IronLog** 是一款专注于力量训练的 **Android 离线优先** 健身记录与肌肉热力图应用（**v2.0.0 Flutter 全面重构版**）。
 
-本仓库保留原有 Kotlin/Compose Phase 1 实现，同时在 `flutter_app/` 目录提供 IronLog Flutter v1.0.0 Android 版本。该版本采用 Flutter + Riverpod + Hive CE + Freezed/json_serializable，加入本地优先训练记录、模板、身体数据、趋势、JSON/CSV 备份和基于真实 SVG 肌群路径的训练热力图。
+面向真实力量训练场景打造：零联网权限、流畅液态玻璃界面与物理动效、统一矢量解剖肌肉热力图、中文化全离线动作库、蓝牙耳机友好的组间歇媒体通道提醒，以及多公式结合训练量感知的 1RM 综合估算。
 
-Flutter 工程入口：[`flutter_app/`](flutter_app/)。在该目录执行 `flutter pub get`、`flutter analyze`、`flutter test`，Android 构建请在不含 shell 特殊字符的路径中执行。品牌资源和 Android 包标识已经更新为 `IronLog` / `com.ironlog.app`，当前版本为 `1.0.0+100`。
+- **最新版本下载**：[GitHub Releases (v2.0.0)](https://github.com/LERNEN814/ironlog/releases/latest)
+  - 预编译安装包 `IronLog-v2.0.0-android.apk`（`189.7 MB`）已内置全部 **1,324** 个中文化离线动作与演示媒体。
+  - SHA-256：`3D314D3D6CA7E4C2B410CA7C8A756BF8839E81096AC0A7ECCF9DBAD4C8508971`
 
-Flutter v1.0.0 测试 APK：[下载 IronLog-v1.0.0-debug.apk](https://github.com/LERNEN814/IronLog-UI/releases/download/v1.0.0/IronLog-v1.0.0-debug.apk)；Release：[v1.0.0](https://github.com/LERNEN814/IronLog-UI/releases/tag/v1.0.0)。测试步骤见 [`flutter_app/docs/phone_test_guide.md`](flutter_app/docs/phone_test_guide.md)。该 APK 用于个人手机测试，使用 debug 签名；正式商店发布前仍需配置独立 production keystore，并在目标设备上完成 release 验证。
+---
 
-IronLog 是一款仅面向 Android 的离线优先力量训练记录 App。它面向已经有稳定训练习惯、希望在组间快速记录并在训练后复盘的人，重点解决“记录不能打断训练”和“数据不能丢失”两个问题。
+## v2.0.0 核心特性
 
-Phase 1 的目标是提供一个不依赖账号和网络的训练记录闭环：用户可以在训练中单手录入数据，每次交互立即保存，进程被系统回收后继续训练，并随时导出自己的数据。
+### 1. 液态玻璃 UI 与物理动效
+- **主题与图标**：支持自适应浅色 / 深色主题（曜石黑 `#0B0E14` + 炽焰橙 `#F05A22` 品牌主色），并配备全新自适应启动图标（Adaptive Icon / Monochrome）。
+- **流式交互原语**：可拖拽液态玻璃底部导航栏（`GlassNavBar`）、边缘雾化着色器（`EdgeBlur` + `edge_fade.frag`）、弹簧路由与非阻塞式背景退让景深（`GlassRecede`）、滚动数字（`RollingText`）以及分阶入场动效（`Rise`）。
 
-## 开发目的
+### 2. 统一矢量解剖肌肉热力图
+- 基于 GymMane `535×462` 单几何矢量路径与 `path_parsing` 重构绘制，支持男女双性别解剖图与 4 档热力梯度着色。
+- 首页肌肉负荷概览、训练分析热力图、动作部位筛选器以及单动作详情中的主/辅肌群高亮共用同一套坐标体系，零错位复用。
+- 内置 **84 天训练日历热力图**（`CalendarHeatmap`），直观回溯近期训练频次与强度分布。
 
-- 把重量、次数、组类型和有氧数据压缩到适合组间操作的输入流程中。
-- 通过预填、最近使用动作和模板减少重复输入，同时保留用户修改的自由度。
-- 让历史、日历、趋势、1RM 和疲劳热力图服务于训练复盘，而不是增加训练中的干扰。
-- 让数据所有权留在设备和用户手中：Phase 1 不需要账号、云同步或联网权限。
-- 用可测试的领域规则和明确的分层架构支撑后续迭代，而不是把业务逻辑散落在 Composable 中。
+### 3. 高效自由的力量训练记录流
+- **轻量分化计划 + 随时自由微调**：保留简洁的分化模板与快捷开始入口，训练过程中可随时改重、改次数、增删组数、调整组间歇或原地替换动作。
+- **常用动作置顶 & 中文化动作库**：内置 1,324 个中文化动作（覆盖龙门架/绳索、杠铃、哑铃、固定器械、史密斯机与自重等），按部位/器械快速检索，支持离线动态演示与单动作详情查看。
+- **训练后自评与体重记录**：每次训练结束后弹出睡眠质量与精力状态自评，同时支持日常体重记录与趋势追踪。
 
-## Phase 1 范围
+### 4. 蓝牙耳机友好的组间歇提醒
+- **媒体通道原生提示音**：Android 原生 `RestTimerForegroundService` 与 `RestCuePlayer` 使用预生成的 48kHz 立体声谐波 WAV，通过 `USAGE_MEDIA` / `CONTENT_TYPE_MUSIC` 播放，连接蓝牙耳机时可直接由耳机稳定输出提示音，避免仅响手机扬声器。
+- **顺手的时间调节颗粒度**：休息倒计时胶囊提供 **`-30s` / `+30s`** 快捷增减，并在设置页支持实时铃声试听与触感反馈开关。
 
-当前版本包含以下能力：
+### 5. 多算法 + 训练量感知 1RM 综合估算
+- 并行计算并展示 **Epley**、**Brzycki**、**Wathan**、**Lombardi**、**O'Conner** 五种经典公式结果。
+- 结合同次训练内的多组有效训练量与组间疲劳效应输出综合估测 1RM，支持各动作 PR 记录与历史趋势分析。
 
-- 主页、训练、历史、动作和设置五个主要入口。
-- 101 个内置动作、16 个肌群，以及搜索、筛选、最近使用、自定义和归档动作。
-- 力量、自重、有氧和计时动作；支持重量、次数、组类型、RIR、时长、速度、坡度、挡位和距离。
-- 上次数据预填、单位切换、休息计时、通知提醒，以及精确闹钟权限被拒绝时的降级提示。
-- 训练总结、评分、备注、PR 提示、训练模板和分享长图。
-- 历史日历、训练详情、动作趋势、估算 1RM 和 7 日疲劳热力图。
-- 体重记录、主题、屏幕常亮、JSON 导入导出和 Android Auto Backup。
+### 6. 纯离线与本地数据掌控
+- **零网络权限**：`AndroidManifest.xml` 不申请 `INTERNET` 权限，所有训练记录、分化计划、体重日志与自定义偏好均保存在设备本地（Hive CE + SharedPreferences）。
+- 支持 **JSON 全量备份/恢复** 与 **CSV 导出**，随时迁移或存档个人训练数据。
 
-以下内容明确不属于当前 Phase 1：账号、云同步、社交、AI 训练建议、饮食记录、Wear OS、Health Connect 和桌面小组件。外部动作演示媒体尚未导入，动作详情页目前保留占位内容；媒体只有在完成来源、作者和许可证复核后才会进入仓库。
-
-## 当前发布
-
-- 版本：[`v0.1.0`](https://github.com/LERNEN814/IronLog-UI/releases/tag/v0.1.0)
-- APK：[`IronLog-Phase1.1-release-signed.apk`](https://github.com/LERNEN814/IronLog-UI/releases/download/v0.1.0/IronLog-Phase1.1-release-signed.apk)
-- Application ID：`com.ironlog.app`
-- 版本号：`versionCode 1`、`versionName 0.1.0`
-- APK SHA-256：`5A13DFC34F2BF41AE39852AE0D5351D29331DBF44F7F039F320BA7B8B26CFEBA`
-- 签名：本地 Phase 1.1 阶段分发 key，已通过 `apksigner verify` 的 APK Signature Scheme v2 验证。
-
-该 APK 用于阶段性评估，不是 Google Play production key 签名的商店版本。当前记录包含构建和签名验证结果；发布前仍应在目标设备上重新安装并验证 Release 版的完整训练流程。
+---
 
 ## 技术栈
 
-| 层次 | 技术 |
-| --- | --- |
-| 语言与构建 | Kotlin `2.4.20`、Java/JVM `17`、Gradle Wrapper `9.8.0`、Android Gradle Plugin `9.4.1` |
-| Android 基线 | `minSdk 26`、`targetSdk 36`、`compileSdk 37` |
-| UI | Jetpack Compose、Material 3、Compose BOM `2026.09.00` |
-| 导航 | Navigation Compose `2.10.2`、Kotlin Serialization 类型安全路由 |
-| 数据 | Room `2.8.5`、SQLite schema v1、DataStore Preferences |
-| 依赖注入 | Hilt `2.60.1`、KSP `2.3.12` |
-| 并发与状态 | Kotlin Coroutines/Flow |
-| 测试 | JUnit、Truth、Turbine、Robolectric `4.17` |
+| 模块 | 选型 |
+|------|------|
+| UI 框架 | Flutter / Dart (`^3.13.5`) |
+| 状态管理 | `flutter_riverpod` |
+| 本地持久化 | `hive_ce`、`shared_preferences` |
+| 图表与动效 | `fl_chart`、`flutter_animate`、`flutter_liquid_glasses`、`path_parsing`、GLSL `edge_fade.frag` |
+| 原生能力 | Android Kotlin（`RestTimerForegroundService`、`RestCuePlayer`、`flutter_local_notifications`） |
+| 代码生成 | `freezed`、`json_serializable`、`build_runner` |
 
-Release 构建启用 R8 混淆和资源压缩。物理量在存储层使用整数定点表示：重量为克、距离为米、速度和坡度为十分之一单位、时长为秒，避免浮点误差进入数据库。
+---
 
-## 架构
-
-项目采用单 Activity 和 Compose UI，依赖方向保持为：
+## 仓库结构
 
 ```text
-ui/feature  ->  domain  <-  data
-                   ^
-                platform
+Ironlog/
+├── flutter_app/                 # Flutter v2.0.0 主工程
+│   ├── android/                 # Android 宿主工程、自适应图标与原生休息提醒服务
+│   ├── assets/
+│   │   ├── branding/            # 品牌图标源文件
+│   │   ├── exercises/           # 动作中文化映射与离线媒体资产（大型媒体包见下方说明）
+│   │   └── shaders/             # GLSL 着色器 (edge_fade.frag)
+│   ├── lib/                     # 核心主题、玻璃/动效原语、数据层与各功能模块
+│   ├── test/                    # 单元测试与 Widget 测试
+│   └── THIRD_PARTY_NOTICES.md   # 第三方资源与开源许可声明
+├── docs/superpowers/            # v2.0.0 重构设计规范与实施计划
+├── NOTICE                       # 仓库根目录第三方声明
+└── README.md
 ```
 
-- `ui/feature` 只依赖 domain 的 Repository 接口和纯逻辑，Composable 不直接访问 DAO。
-- `domain` 保存模型、Repository 接口和可独立测试的规则，例如预填、疲劳度、1RM、计时和汇总。
-- `data` 实现 Room、DataStore、种子数据导入和 Repository。
-- `platform` 封装通知、精确闹钟、震动、唤醒锁和系统分享等 Android 服务。
-- 训练中的写操作在每次交互后立即落库，以支持进程恢复和本地数据导出。
+> 历史提示：v0.1.0 早期 Kotlin/Compose 原型与旧文档仍完整保留在 Git 提交历史（`v0.1.0` 标签）中，自 `v2.0.0` 起 `main` 分支全面切换为简洁的 Flutter 工程结构。
 
-## 开发流程
+---
 
-1. 开始任务前阅读 `AGENTS.md`、`docs/PROGRESS.md`、对应任务卡、PRD 和架构文档。
-2. 先为领域规则写测试，再实现 domain、data 和 UI；跨层行为通过 Repository 接口连接。
-3. 运行定向测试、Debug 构建、完整单元测试和 lint，修复失败后再继续。
-4. 更新进度和交接文档，提交小而明确的变更。
-5. 里程碑结束时执行 `scripts/verify.sh`，确认静态规则、构建、测试和 lint 都通过。
-6. Release 阶段执行 `assembleRelease` 和 `apksigner verify`，将 APK 作为 GitHub Release asset 上传；签名密码只从环境变量或 CI secret 读取。
+## 本地构建与测试
 
-## 本地构建
+> **关于离线媒体资产**：由于动作演示图片与动态媒体体积较大，`flutter_app/assets/exercises/images/`、`flutter_app/assets/exercises/videos/` 与 `flutter_app/assets/exercises/data/exercises.json` 未提交到 Git 仓库中（见 `flutter_app/.gitignore`）。若只需直接安装使用，请前往 [Releases](https://github.com/LERNEN814/ironlog/releases/latest) 下载预编译 APK。
 
-开发环境需要 Android SDK 37、JDK 17 和 Git Bash。项目脚本会修正本机的 `JAVA_HOME`，因此执行 Gradle 前先加载环境脚本：
+在准备好本地 Flutter SDK（与离线媒体目录）后，可在 `flutter_app/` 下执行：
 
 ```bash
-source scripts/env.sh
-./gradlew --console=plain assembleDebug
-./gradlew --console=plain testDebugUnitTest
-./gradlew --console=plain lintDebug
-bash scripts/verify.sh
+cd flutter_app
+flutter pub get
+flutter analyze
+flutter test --concurrency=1
+flutter build apk --release
 ```
 
-只做静态规则检查时可以运行：
+---
 
-```bash
-bash scripts/verify.sh --quick
-```
+## Android 权限说明
 
-阶段 Release 签名需要本地私有 keystore 和当前 shell 中的变量。密码不要写入仓库、脚本或 issue：
+见 [`flutter_app/android/app/src/main/AndroidManifest.xml`](flutter_app/android/app/src/main/AndroidManifest.xml)：
 
-```bash
-source scripts/env.sh
-export IRONLOG_STAGE_STORE_PASSWORD='<local secret>'
-export IRONLOG_STAGE_KEY_ALIAS='ironlog-stage'
-export IRONLOG_STAGE_KEY_PASSWORD='<local secret>'
-./gradlew --console=plain assembleRelease
-```
+- `POST_NOTIFICATIONS`：组间歇计时与前台服务通知显示
+- `VIBRATE`：组间歇结束震动提示
+- `RECEIVE_BOOT_COMPLETED`：系统重启后恢复本地通知调度
+- `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_MEDIA_PLAYBACK`：后台组间歇计时与媒体通道提示音播放
 
-`.stage-signing/`、`app/build/`、`artifacts/stage-release/`、APK、JKS、密码和 `local.properties` 均被 Git 忽略，不应强行加入提交。
+无 `INTERNET`、定位、通讯录或存储扫描权限。
 
-## 测试与质量检查
+---
 
-当前 Release 准备阶段已验证 `assembleRelease` 成功、`apksigner verify` 通过，并完成 289 项 JVM/Robolectric 单元测试（0 failures、0 errors、0 skipped）。Debug 核心流程已做真机验收；Release APK 的完整真机安装验收仍应在更广泛分发前单独执行。
+## 致谢与第三方声明
 
-## 数据与权限
+- **动作视觉媒体**：`© Gym visual - https://gymvisual.com/`；动作元数据目录衍生自 `hasaneyldrm/exercises-dataset`。
+- **肌肉热力图矢量与 UI/动效灵感**：[InlitX/GymMane](https://github.com/InlitX/GymMane)（GNU GPL v3.0），部分适配了其解剖矢量路径、边缘雾化着色器与玻璃/动效模式。
+- **功能与动作库参考**：[DuarteSantos8/openGym](https://github.com/DuarteSantos8/openGym)。
 
-Phase 1 不申请 `INTERNET`，训练、历史和设置默认保存在设备本地。用户可以通过系统文件选择器导出或导入 JSON，也可以使用 Android Auto Backup。计时器功能按系统版本使用通知、精确闹钟、震动和唤醒锁权限；用户拒绝精确闹钟权限时，计时仍可使用，但后台提醒可能延迟。
-
-## 项目文档
-
-- [贡献指南](CONTRIBUTING.md)：开发约定、验证命令和提交边界。
-- [产品需求](docs/PRD.md)：Phase 1 需求和明确不做的范围。
-- [架构说明](docs/ARCHITECTURE.md)：分层、包结构、状态流和存储约定。
-- [数据模型](docs/DATA_MODEL.md)：Room schema、备份格式和导入校验。
-- [领域规则](docs/DOMAIN_RULES.md)：预填、汇总、疲劳度、1RM 和计时规则。
-- [开发进度](docs/PROGRESS.md)：里程碑、审计和已知偏离记录。
-- [动作内容与媒体边界](docs/EXERCISE_CONTENT.md)：种子数据、占位媒体和许可证复核流程。
-- [第三方归属](NOTICE)：MuscleMap-derived 身体路径数据的来源和 MIT 条款。
-
-## 许可证与资源边界
-
-当前仓库尚未选择 IronLog 自身的开源许可证，因此公开可见不等于自动授予代码再分发、修改或商用权利。项目维护者确定许可证后，应在根目录加入对应的 `LICENSE` 文件。依赖项仍受各自上游许可证约束。
-
-`app/src/main/java/com/ironlog/app/ui/feature/home/MusclePathTable.kt` 中的身体路径几何数据来自 [app-happy/MuscleMap](https://github.com/app-happy/MuscleMap) 的指定提交，归属和完整 MIT 条款见 [`NOTICE`](NOTICE)。该第三方许可只覆盖对应的派生数据，不代表 IronLog 整个仓库已经采用 MIT 许可证。
+详细第三方组件清单与许可信息请见 [`NOTICE`](NOTICE) 与 [`flutter_app/THIRD_PARTY_NOTICES.md`](flutter_app/THIRD_PARTY_NOTICES.md)。

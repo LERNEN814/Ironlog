@@ -5,16 +5,12 @@ build/
 /.idea/
 *.iml
 .DS_Store
-/captures
-/.robolectric-m2/
+build-verify.log
+
 *.apk
 *.aab
 *.keystore
 *.jks
-build-verify.log
-
-/app/build/
-/app/build
 
 /.stage-signing/
 /artifacts/stage-release/

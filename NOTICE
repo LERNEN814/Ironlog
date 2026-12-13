@@ -1,36 +1,23 @@
-Third-party attribution
-=======================
+Third-Party Notices
+===================
 
-MuscleMap-derived body path geometry
-Copyright (c) 2026 Melih Colpan
+IronLog v2.0.0 incorporates the following third-party resources and open-source components.
+Full component path details are also listed in `flutter_app/THIRD_PARTY_NOTICES.md`.
 
-The path data in
-app/src/main/java/com/ironlog/app/ui/feature/home/MusclePathTable.kt is
-derived from app-happy/MuscleMap, commit
-7dc03071e03052e8bd4f6351e9176994cd28aa7d:
-https://github.com/app-happy/MuscleMap/commit/7dc03071e03052e8bd4f6351e9176994cd28aa7d
+1. Exercise Media Assets & Metadata
+-----------------------------------
+- Media attribution: © Gym visual - https://gymvisual.com/
+- Exercise dataset metadata catalog derived from `hasaneyldrm/exercises-dataset`
+  (commit `7455efae41b330c265e7cd4b78dfa848e7ce5ebd`).
 
-The upstream project is licensed under the MIT License. The full license
-text for this third-party component is reproduced below.
-
-MIT License
-
-Copyright (c) 2026 Melih Colpan
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+2. GymMane UI Kit (Anatomical Heatmap Vectors, Edge Shader, and Motion Patterns)
+---------------------------------------------------------------------------------
+- Upstream project: https://github.com/InlitX/GymMane (`gymmane-reuse-pack`, commit `9972a79`)
+- License: GNU General Public License v3.0 (GPL-3.0)
+- Adapted components in `flutter_app/`:
+  - `lib/features/heatmap/presentation/gymmane/`
+    (`body_svg.dart`, `body_svg_female.dart`, `body_art.dart`, `heat_levels.dart`,
+     `heat_norm.dart`, `heat_palette.dart`, `body_map.dart`, `calendar_heatmap.dart`, `svg_path.dart`)
+  - `assets/shaders/edge_fade.frag`
+  - `lib/core/ui/glass/` (`glass_recede.dart`, `edge_blur.dart`, `glass_sheet.dart`, `glass_nav_bar.dart`)
+  - `lib/core/ui/motion/` (`entrance.dart`, `rolling_text.dart`, `rest_glow.dart`)

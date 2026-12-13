@@ -78,9 +78,6 @@ flutter:
     - assets/shaders/edge_fade.frag
 
   assets:
-    - assets/reference/muscle_heatmap_reference.png
-    - assets/heatmap/body_front.svg
-    - assets/heatmap/body_back.svg
     - assets/exercises/data/exercises.json
     - assets/exercises/data/exercise_names_zh.json
     - assets/exercises/images/
