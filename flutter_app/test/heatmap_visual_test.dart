@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -318,4 +319,90 @@ void main() {
     expect(lightBg.computeLuminance(), greaterThan(0.5));
     expect(darkBg.computeLuminance(), lessThan(0.2));
   });
+
+  testWidgets(
+    'tapping directly on MuscleHeatmap region.focus invokes onRegionTap and long press shows tooltip',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 780));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final tapped = <MuscleRegion>[];
+      var activeView = MuscleView.front;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (context, setState) => Scaffold(
+              body: Column(
+                children: [
+                  TextButton(
+                    onPressed: () => setState(() => activeView = MuscleView.back),
+                    child: const Text('Switch Back'),
+                  ),
+                  SizedBox(
+                    width: 336,
+                    child: MuscleHeatmap(
+                      scores: scores,
+                      activeView: activeView,
+                      onRegionTap: tapped.add,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+
+      Future<void> tapFocus(MuscleRegion region) async {
+        final rect = tester.getRect(
+          find.descendant(
+            of: find.byType(MuscleHeatmap),
+            matching: find.byType(AspectRatio),
+          ),
+        );
+        final point = Offset(
+          rect.left + region.focus.dx * rect.width / MuscleRegion.designSize.width,
+          rect.top + region.focus.dy * rect.height / MuscleRegion.designSize.height,
+        );
+        await tester.tapAt(point);
+        await tester.pump();
+      }
+
+      final pectoral = muscleRegions.firstWhere(
+        (r) => r.regionId == 'front_pectoral_left',
+      );
+      await tapFocus(pectoral);
+      expect(tapped.map((r) => r.regionId), ['front_pectoral_left']);
+
+      // Long-press on focus should show Tooltip without firing onRegionTap.
+      final rect = tester.getRect(
+        find.descendant(
+          of: find.byType(MuscleHeatmap),
+          matching: find.byType(AspectRatio),
+        ),
+      );
+      final pectoralCenter = Offset(
+        rect.left + pectoral.focus.dx * rect.width / MuscleRegion.designSize.width,
+        rect.top + pectoral.focus.dy * rect.height / MuscleRegion.designSize.height,
+      );
+      await tester.longPressAt(pectoralCenter);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text(pectoral.label), findsOneWidget);
+      expect(tapped, hasLength(1));
+
+      // Switch to back view and tap a back region center.
+      await tester.tap(find.text('Switch Back'));
+      await tester.pump(const Duration(milliseconds: 100));
+      final lat = muscleRegions.firstWhere(
+        (r) => r.regionId == 'back_lat_left',
+      );
+      await tapFocus(lat);
+      expect(tapped.map((r) => r.regionId), [
+        'front_pectoral_left',
+        'back_lat_left',
+      ]);
+    },
+  );
 }

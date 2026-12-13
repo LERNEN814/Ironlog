@@ -1,3 +1,4 @@
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_liquid_glasses/flutter_liquid_glasses.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -471,6 +472,25 @@ void main() {
       );
       expect(find.text('已连接耳机，提示音仅从耳机播放'), findsOneWidget);
 
+      // Even when headset is connected, vibrateOnly and silent show explicit status labels
+      await tester.scrollUntilVisible(
+        find.text('休息结束提示方式'),
+        -150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('仅震动'));
+      await tester.pumpAndSettle();
+      expect(find.text('仅震动提醒，不播放提示音'), findsOneWidget);
+
+      await tester.tap(find.text('静音'));
+      await tester.pumpAndSettle();
+      expect(find.text('静音模式，不播放提示音'), findsOneWidget);
+
+      await tester.tap(find.text('媒体通道自动'));
+      await tester.pumpAndSettle();
+      expect(find.text('已连接耳机，提示音仅从耳机播放'), findsOneWidget);
+
       // Export JSON backup
       await tester.scrollUntilVisible(
         find.text('导出 JSON 备份'),
@@ -568,13 +588,14 @@ void main() {
         WeightUnit.kg,
       );
 
-      // About attribution
+      // About attribution and version
       await tester.scrollUntilVisible(
         find.text('© Gym visual - https://gymvisual.com/'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
+      expect(find.text('v2.0.0'), findsOneWidget);
       expect(
         find.text('© Gym visual - https://gymvisual.com/'),
         findsOneWidget,
@@ -653,22 +674,25 @@ void main() {
       expect(find.text('训练详情与编辑'), findsOneWidget);
       expect(find.text('继续训练'), findsOneWidget);
 
-      // Verify inline validation renders inside the modal sheet on invalid weight
+      // Verify inline validation renders inside the modal sheet on invalid / non-finite weight
       final weightField = find.byWidgetPredicate(
         (w) =>
             w is TextField && (w.decoration?.labelText?.contains('lb') ?? false),
       );
-      await tester.enterText(weightField, '-5');
-      await tester.tap(find.text('保存修改'));
-      await tester.pumpAndSettle();
-      expect(
-        find.descendant(
-          of: find.byType(BottomSheet),
-          matching: find.text('请填写有效的次数和重量。'),
-        ),
-        findsOneWidget,
-      );
-      expect(find.text('训练详情与编辑'), findsOneWidget);
+      for (final invalidWeight in const ['-5', 'NaN', 'Infinity']) {
+        await tester.enterText(weightField, invalidWeight);
+        await tester.tap(find.text('保存修改'));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.text('请填写有效的次数和重量。'),
+          ),
+          findsOneWidget,
+          reason: 'Expected validation error for weight "$invalidWeight"',
+        );
+        expect(find.text('训练详情与编辑'), findsOneWidget);
+      }
 
       // Update sleep=5, energy=4, and valid weight=176.4 lb -> 80 kg
       await tester.tap(find.byKey(const ValueKey('detail-sleep-5')));

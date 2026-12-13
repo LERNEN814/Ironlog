@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,6 +23,7 @@ import '../exercises/presentation/exercise_localization.dart';
 import '../heatmap/application/muscle_load_aggregator.dart';
 import '../heatmap/domain/muscle_region.dart';
 import '../heatmap/presentation/widgets/muscle_heatmap.dart';
+import '../workout/application/rest_timer_controller.dart';
 import 'widgets/quick_start_strip.dart';
 import 'widgets/recent_summary_cards.dart';
 
@@ -131,6 +135,10 @@ class _HomePageState extends ConsumerState<HomePage> {
             rangeEnd: range.end,
           );
 
+    final isRestActive = ref.watch(
+      restTimerProvider.select((state) => state.isActive),
+    );
+
     return SafeArea(
       bottom: false,
       child: CustomScrollView(
@@ -195,8 +203,16 @@ class _HomePageState extends ConsumerState<HomePage> {
                   weightUnit: settings.weightUnit,
                   onTapBodyWeight: widget.onOpenBodyWeightAnalytics,
                 ),
-                const SizedBox(height: 112),
               ]),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: SizedBox(
+              key: const Key('home-bottom-spacer'),
+              height: math.max(
+                isRestActive ? 192.0 : 112.0,
+                MediaQuery.paddingOf(context).bottom + 24.0,
+              ),
             ),
           ),
         ],

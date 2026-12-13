@@ -1,3 +1,4 @@
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
@@ -48,6 +49,16 @@ class _PressableScaleState extends State<PressableScale>
     _disableAnimations = MediaQuery.disableAnimationsOf(context);
     if (_disableAnimations && _controller.value != 1.0) {
       _controller.value = 1.0;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant PressableScale oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final isInteractive =
+        widget.enabled && (widget.onTap != null || widget.onLongPress != null);
+    if (!isInteractive) {
+      _springToRest();
     }
   }
 

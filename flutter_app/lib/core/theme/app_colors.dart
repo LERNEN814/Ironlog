@@ -1,3 +1,4 @@
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 /// Semantic theme color tokens for IronLog's adaptive light and dark themes.

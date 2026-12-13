@@ -1,5 +1,6 @@
 import 'dart:async';
 
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -629,9 +630,11 @@ class _CalendarCard extends StatelessWidget {
               crossAxisSpacing: 4,
             ),
             itemBuilder: (context, index) {
-              final date = firstDay
-                  .subtract(Duration(days: offset))
-                  .add(Duration(days: index));
+              final date = DateTime(
+                firstDay.year,
+                firstDay.month,
+                1 - offset + index,
+              );
               final day = DateTime(date.year, date.month, date.day);
               final daySessions = sessionsByDay[day] ?? const [];
               final parts = _collectDayMuscleLabels(daySessions, exercisesById);
@@ -941,7 +944,7 @@ class _SessionDetailSheetState extends State<_SessionDetailSheet> {
       final draft = _sets[i];
       final reps = int.tryParse(draft.reps.text.trim()) ?? 0;
       final enteredWeight = double.tryParse(draft.weight.text.trim()) ?? -1;
-      if (reps <= 0 || enteredWeight < 0) {
+      if (reps <= 0 || !enteredWeight.isFinite || enteredWeight < 0) {
         setState(() => _errorText = '请填写有效的次数和重量。');
         return;
       }

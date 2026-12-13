@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_liquid_glasses/flutter_liquid_glasses.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -316,4 +317,126 @@ void main() {
     );
     await tester.pumpAndSettle();
   });
+
+  testWidgets(
+    'PressableScale springs back to 1.0 when disabled or callbacks cleared mid-press',
+    (tester) async {
+      var enabled = true;
+      VoidCallback? onTap = () {};
+      late StateSetter updateHost;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: false),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                updateHost = setState;
+                return PressableScale(
+                  key: const Key('pressable-mid-disable'),
+                  enabled: enabled,
+                  onTap: onTap,
+                  child: const SizedBox(
+                    width: 120,
+                    height: 48,
+                    child: Text('Hold Me'),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      double readScale() => tester
+          .widgetList<Transform>(
+            find.descendant(
+              of: find.byKey(const Key('pressable-mid-disable')),
+              matching: find.byType(Transform),
+            ),
+          )
+          .first
+          .transform
+          .storage[0];
+
+      // Case 1: disabled mid-press
+      final gesture1 = await tester.startGesture(
+        tester.getCenter(find.byKey(const Key('pressable-mid-disable'))),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(readScale(), lessThan(1.0));
+
+      updateHost(() => enabled = false);
+      await tester.pumpAndSettle();
+      expect(readScale(), closeTo(1.0, 1e-4));
+      await gesture1.up();
+      await tester.pumpAndSettle();
+
+      // Case 2: callbacks cleared mid-press
+      updateHost(() {
+        enabled = true;
+        onTap = () {};
+      });
+      await tester.pumpAndSettle();
+
+      final gesture2 = await tester.startGesture(
+        tester.getCenter(find.byKey(const Key('pressable-mid-disable'))),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(readScale(), lessThan(1.0));
+
+      updateHost(() => onTap = null);
+      await tester.pumpAndSettle();
+      expect(readScale(), closeTo(1.0, 1e-4));
+      await gesture2.up();
+      await tester.pumpAndSettle();
+
+      // Case 3: onLongPress-only disabled mid-press
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: false),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                updateHost = setState;
+                return PressableScale(
+                  key: const Key('pressable-mid-disable'),
+                  enabled: enabled,
+                  onLongPress: () {},
+                  child: const SizedBox(
+                    width: 120,
+                    height: 48,
+                    child: Text('Hold Long'),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      final gesture3 = await tester.startGesture(
+        tester.getCenter(find.byKey(const Key('pressable-mid-disable'))),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(readScale(), lessThan(1.0));
+
+      updateHost(() => enabled = false);
+      await tester.pumpAndSettle();
+      expect(readScale(), closeTo(1.0, 1e-4));
+      await gesture3.up();
+      await tester.pumpAndSettle();
+    },
+  );
 }

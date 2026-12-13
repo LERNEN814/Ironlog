@@ -1,5 +1,6 @@
 import 'dart:async';
 
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -67,14 +68,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   String _headsetStatusLabel(RestAlertMode mode) {
-    if (_headsetConnected) {
-      return '已连接耳机，提示音仅从耳机播放';
-    }
     return switch (mode) {
-      RestAlertMode.headphoneOnly ||
-      RestAlertMode.vibrateOnly => '未检测到耳机（当前仅震动模式）',
-      RestAlertMode.mediaAuto => '未检测到耳机（将通过媒体通道播放）',
-      RestAlertMode.silent => '未检测到耳机（当前静音模式）',
+      RestAlertMode.vibrateOnly => '仅震动提醒，不播放提示音',
+      RestAlertMode.silent => '静音模式，不播放提示音',
+      RestAlertMode.headphoneOnly =>
+        _headsetConnected ? '已连接耳机，提示音仅从耳机播放' : '未检测到耳机（当前仅震动模式）',
+      RestAlertMode.mediaAuto =>
+        _headsetConnected ? '已连接耳机，提示音仅从耳机播放' : '未检测到耳机（将通过媒体通道播放）',
     };
   }
 
@@ -499,7 +499,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           Text('IronLog', style: AppTypography.cardTitle),
                           const Spacer(),
                           Text(
-                            'v1.0.1',
+                            'v2.0.0',
                             style: AppTypography.tabularNumbers(
                               AppTypography.caption.copyWith(
                                 color: colors.textSecondary,

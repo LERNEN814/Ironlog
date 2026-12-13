@@ -1,3 +1,4 @@
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -294,42 +295,63 @@ void main() {
         ),
       );
 
-      await tester.pumpWidget(_buildTestApp(repositories: repositories));
-      await tester.pumpAndSettle();
+      final semantics = tester.ensureSemantics();
+      try {
+        await tester.pumpWidget(_buildTestApp(repositories: repositories));
+        await tester.pumpAndSettle();
 
-      expect(find.text('肌肉负荷热力图'), findsOneWidget);
-      expect(
-        tester.widget<MuscleHeatmap>(find.byType(MuscleHeatmap)).scores,
-        isEmpty,
-      );
-      expect(find.text('点击热力图中的任意肌群，可查看负荷并直达对应动作库。'), findsOneWidget);
+        expect(find.text('肌肉负荷热力图'), findsOneWidget);
+        expect(
+          find.bySemanticsLabel('前后视肌肉训练热力图，点击独立肌群查看训练详情'),
+          findsOneWidget,
+        );
+        expect(
+          tester.widget<MuscleHeatmap>(find.byType(MuscleHeatmap)).scores,
+          isEmpty,
+        );
+        final promptText = find.text('点击热力图中的任意肌群，可查看负荷并直达对应动作库。');
+        expect(promptText, findsOneWidget);
+        expect(
+          tester.getSemantics(promptText).label,
+          contains('点击热力图中的任意肌群'),
+        );
 
-      await tester.tap(find.text('30 天'));
-      await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<MuscleHeatmap>(find.byType(MuscleHeatmap))
-            .scores['pectorals'],
-        1.0,
-      );
+        await tester.tap(find.text('30 天'));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<MuscleHeatmap>(find.byType(MuscleHeatmap))
+              .scores['pectorals'],
+          1.0,
+        );
+      } finally {
+        semantics.dispose();
+      }
     },
   );
 
   testWidgets(
     'heatmap date range picker can be cancelled without changing default',
     (tester) async {
-      await tester.pumpWidget(_buildTestApp());
-      await tester.pumpAndSettle();
+      final semantics = tester.ensureSemantics();
+      try {
+        await tester.pumpWidget(_buildTestApp());
+        await tester.pumpAndSettle();
 
-      await tester.tap(find.text('自定义'));
-      await tester.pumpAndSettle();
-      expect(find.byType(DateRangePickerDialog), findsOneWidget);
+        expect(tester.getSemantics(find.text('7 天')).label, '7 天');
+        await tester.tap(find.text('自定义'));
+        await tester.pumpAndSettle();
+        expect(find.byType(DateRangePickerDialog), findsOneWidget);
 
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
 
-      expect(find.text('自定义'), findsOneWidget);
-      expect(find.text('7 天'), findsOneWidget);
+        expect(find.text('自定义'), findsOneWidget);
+        expect(find.text('7 天'), findsOneWidget);
+        expect(tester.getSemantics(find.text('自定义')).label, '自定义');
+      } finally {
+        semantics.dispose();
+      }
     },
   );
 

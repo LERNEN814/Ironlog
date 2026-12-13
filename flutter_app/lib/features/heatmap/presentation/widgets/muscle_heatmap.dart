@@ -1,3 +1,4 @@
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -21,6 +22,15 @@ class MuscleHeatmap extends StatelessWidget {
   final MuscleView activeView;
   final String? selectedRegionId;
   final ValueChanged<MuscleRegion>? onRegionTap;
+
+  void _handleDesignTap(Offset designPoint, {MuscleRegion? fallback}) {
+    final region =
+        muscleRegionAt(designPoint, MuscleRegion.designSize, view: activeView) ??
+        fallback;
+    if (region != null) {
+      onRegionTap?.call(region);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -137,18 +147,12 @@ class MuscleHeatmap extends StatelessWidget {
                       ),
                       GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onTapUp: (details) {
-                          final designPoint = Offset(
+                        onTapUp: (details) => _handleDesignTap(
+                          Offset(
                             details.localPosition.dx / sx,
                             details.localPosition.dy / sy,
-                          );
-                          final region = muscleRegionAt(
-                            designPoint,
-                            MuscleRegion.designSize,
-                            view: activeView,
-                          );
-                          if (region != null) onRegionTap?.call(region);
-                        },
+                          ),
+                        ),
                         child: CustomPaint(
                           painter: MuscleHeatmapPainter(
                             scores: scores,
@@ -188,7 +192,32 @@ class MuscleHeatmap extends StatelessWidget {
                                 : () => onRegionTap!(region),
                             child: Tooltip(
                               message: region.label,
-                              child: const SizedBox.expand(),
+                              triggerMode: TooltipTriggerMode.longPress,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                excludeFromSemantics: true,
+                                onTapUp: onRegionTap == null
+                                    ? null
+                                    : (details) {
+                                        final originX =
+                                            region.focus.dx * sx - 22;
+                                        final originY =
+                                            region.focus.dy * sy - 22;
+                                        final designPoint = Offset(
+                                          (originX +
+                                                  details.localPosition.dx) /
+                                              sx,
+                                          (originY +
+                                                  details.localPosition.dy) /
+                                              sy,
+                                        );
+                                        _handleDesignTap(
+                                          designPoint,
+                                          fallback: region,
+                                        );
+                                      },
+                                child: const SizedBox.expand(),
+                              ),
                             ),
                           ),
                         ),

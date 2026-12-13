@@ -1,3 +1,4 @@
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_liquid_glasses/flutter_liquid_glasses.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -183,11 +184,27 @@ void main() {
       expect(initialHeatmap.scores['pectorals'] ?? 0, 0);
       expect(initialHeatmap.activeView, MuscleView.front);
 
-      // Simulate tapping the pectoral muscle region on the front heatmap.
+      // Tap directly on the pectoral region center on the front heatmap.
       final pectoralRegion = muscleRegions.firstWhere(
         (r) => r.groupId == 'pectorals',
       );
-      initialHeatmap.onRegionTap!(pectoralRegion);
+      final heatmapRect = tester.getRect(
+        find.descendant(
+          of: find.byType(MuscleHeatmap),
+          matching: find.byType(AspectRatio),
+        ),
+      );
+      final pectoralCenter = Offset(
+        heatmapRect.left +
+            pectoralRegion.focus.dx *
+                heatmapRect.width /
+                MuscleRegion.designSize.width,
+        heatmapRect.top +
+            pectoralRegion.focus.dy *
+                heatmapRect.height /
+                MuscleRegion.designSize.height,
+      );
+      await tester.tapAt(pectoralCenter);
       await tester.pumpAndSettle();
 
       expect(find.text('胸大肌'), findsOneWidget);
@@ -379,7 +396,28 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
 
-      // Start rest timer and verify floating status pill renders above GlassNavBar.
+      // Start rest timer and verify floating status pill renders above GlassNavBar
+      // and HomePage expands its bottom spacer so RecentSummaryCards clears it.
+      final homeScrollable = find
+          .descendant(
+            of: find.byType(HomePage),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      final spacerFinder = find.descendant(
+        of: find.byType(HomePage),
+        matching: find.byKey(const Key('home-bottom-spacer')),
+      );
+      await tester.scrollUntilVisible(
+        spacerFinder,
+        200,
+        scrollable: homeScrollable,
+      );
+      await tester.pumpAndSettle();
+      expect(spacerFinder, findsOneWidget);
+      final idleSpacerHeight = tester.getSize(spacerFinder).height;
+      expect(idleSpacerHeight, 112);
+
       final container = ProviderScope.containerOf(
         tester.element(find.byType(AppShellPage)),
       );
@@ -388,6 +426,16 @@ void main() {
 
       expect(find.text('组间休息'), findsOneWidget);
       expect(find.text('01:30'), findsOneWidget);
+      final runningSpacerHeight = tester.getSize(spacerFinder).height;
+      expect(runningSpacerHeight, greaterThanOrEqualTo(176));
+
+      // Scroll all the way to the bottom and verify RecentSummaryCards clears RestTimerCapsule.
+      await tester.drag(homeScrollable, const Offset(0, -400));
+      await tester.pump();
+      final cardRect = tester.getRect(find.text('体重趋势'));
+      final restCapsuleRect = tester.getRect(find.text('组间休息'));
+      expect(cardRect.bottom, lessThan(restCapsuleRect.top));
+
       expect(
         find.byWidgetPredicate(
           (w) => w is IronGlassSurface && w.tier == IronGlassTier.floating,
