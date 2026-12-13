@@ -8,12 +8,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ironlog/core/theme/app_colors.dart';
 import 'package:ironlog/core/theme/app_theme.dart';
 import 'package:ironlog/core/theme/app_typography.dart';
+import 'package:ironlog/core/ui/glass/edge_blur.dart';
 import 'package:ironlog/core/ui/glass/glass_card.dart';
 import 'package:ironlog/core/ui/glass/glass_nav_bar.dart';
+import 'package:ironlog/core/ui/glass/glass_recede.dart';
 import 'package:ironlog/core/ui/glass/glass_sheet.dart';
 import 'package:ironlog/core/ui/glass/iron_glass_surface.dart';
+import 'package:ironlog/core/ui/motion/entrance.dart';
 import 'package:ironlog/core/ui/motion/iron_springs.dart';
 import 'package:ironlog/core/ui/motion/pressable_scale.dart';
+import 'package:ironlog/core/ui/motion/rest_glow.dart';
+import 'package:ironlog/core/ui/motion/rolling_text.dart';
 import 'package:ironlog/core/ui/motion/spring_page_route.dart';
 
 void main() {
@@ -437,6 +442,133 @@ void main() {
       expect(readScale(), closeTo(1.0, 1e-4));
       await gesture3.up();
       await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'GlassRecede responds to showIronGlassSheet, and Rise, RollingText, RestGlow, EdgeBlur, and GlassNavBar scrub cleanly',
+    (tester) async {
+      var tab = 0;
+      var value = '01:30';
+      var glowTick = 0;
+      late StateSetter updateHost;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: false),
+            child: GlassRecede(child: child!),
+          ),
+          home: StatefulBuilder(
+            builder: (context, setState) {
+              updateHost = setState;
+              return Scaffold(
+                body: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    RiseScope(
+                      id: 'ui-primitives-test',
+                      once: false,
+                      child: ListView(
+                        padding: const EdgeInsets.all(16),
+                        children: riseAll([
+                          RollingText(
+                            value,
+                            countsDown: true,
+                            style: AppTypography.sectionTitle,
+                          ),
+                          const SizedBox(height: 12),
+                          ElevatedButton(
+                            onPressed: () {
+                              showIronGlassSheet<void>(
+                                context: context,
+                                builder: (_) => const Padding(
+                                  padding: EdgeInsets.all(20),
+                                  child: Text('Recede Test Sheet'),
+                                ),
+                              );
+                            },
+                            child: const Text('Show Sheet'),
+                          ),
+                        ]),
+                      ),
+                    ),
+                    const Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: EdgeBlur(height: 80, top: false),
+                    ),
+                    RestGlow(tick: glowTick),
+                  ],
+                ),
+                bottomNavigationBar: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: GlassNavBar(
+                    currentIndex: tab,
+                    onTap: (next) => setState(() => tab = next),
+                    items: const [
+                      GlassNavItem(
+                        icon: Icons.home_outlined,
+                        activeIcon: Icons.home_rounded,
+                        label: '首页',
+                      ),
+                      GlassNavItem(
+                        icon: Icons.fitness_center_outlined,
+                        activeIcon: Icons.fitness_center_rounded,
+                        label: '训练',
+                      ),
+                      GlassNavItem(
+                        icon: Icons.grid_view_outlined,
+                        activeIcon: Icons.grid_view_rounded,
+                        label: '动作',
+                      ),
+                      GlassNavItem(
+                        icon: Icons.bar_chart_outlined,
+                        activeIcon: Icons.bar_chart_rounded,
+                        label: '数据',
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(sheetRecede.value, 0.0);
+      expect(find.text('01:30'), findsOneWidget);
+
+      // Update RollingText & RestGlow pulse.
+      updateHost(() {
+        value = '01:29';
+        glowTick = 1;
+      });
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(find.text('01:29'), findsOneWidget);
+      await tester.pumpAndSettle();
+
+      // Open sheet -> drives GlassRecede while open, returns to 0 on pop.
+      await tester.tap(find.text('Show Sheet'));
+      await tester.pumpAndSettle();
+      expect(find.text('Recede Test Sheet'), findsOneWidget);
+      expect(sheetRecede.value, greaterThan(0.9));
+
+      Navigator.of(tester.element(find.text('Recede Test Sheet'))).pop();
+      await tester.pumpAndSettle();
+      expect(sheetRecede.value, closeTo(0.0, 1e-4));
+
+      // Horizontal drag-scrub across GlassNavBar selects another tab.
+      final navRect = tester.getRect(find.byType(GlassNavBar));
+      await tester.dragFrom(
+        Offset(navRect.left + navRect.width * 0.15, navRect.center.dy),
+        Offset(navRect.width * 0.65, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(tab, greaterThanOrEqualTo(2));
     },
   );
 }

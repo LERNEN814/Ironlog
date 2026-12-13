@@ -12,6 +12,7 @@ import '../../../core/providers/repository_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/ui/glass/glass_card.dart';
+import '../../../core/ui/motion/entrance.dart';
 import '../../../core/ui/motion/pressable_scale.dart';
 import '../../../core/ui/motion/spring_page_route.dart';
 import '../../exercises/data/exercise_dataset_loader.dart';
@@ -54,12 +55,16 @@ class WorkoutTabPage extends ConsumerWidget {
 
     return SafeArea(
       bottom: false,
-      child: CustomScrollView(
-        slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 136),
-            sliver: SliverList(
-              delegate: SliverChildListDelegate([
+      child: RiseScope(
+        id: 'ironlog-workout-tab',
+        child: CustomScrollView(
+          key: const PageStorageKey('workout-tab-scroll'),
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 136),
+              sliver: SliverList(
+                delegate: SliverChildListDelegate(
+                  riseAll([
                 Row(
                   children: [
                     Text('训练中心', style: AppTypography.pageTitle),
@@ -146,10 +151,11 @@ class WorkoutTabPage extends ConsumerWidget {
                     ),
                     const SizedBox(height: 10),
                   ],
-              ]),
+              ])),
             ),
           ),
         ],
+      ),
       ),
     );
   }

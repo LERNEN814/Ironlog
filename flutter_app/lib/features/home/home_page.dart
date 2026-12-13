@@ -18,6 +18,8 @@ import '../../core/theme/app_typography.dart';
 import '../../core/ui/glass/glass_card.dart';
 import '../../core/ui/glass/glass_sheet.dart';
 import '../../core/ui/glass/iron_glass_surface.dart';
+import '../../core/ui/motion/entrance.dart';
+import '../../core/ui/motion/rolling_text.dart';
 import '../exercises/data/exercise_dataset_loader.dart';
 import '../exercises/presentation/exercise_localization.dart';
 import '../heatmap/application/muscle_load_aggregator.dart';
@@ -141,83 +143,90 @@ class _HomePageState extends ConsumerState<HomePage> {
 
     return SafeArea(
       bottom: false,
-      child: CustomScrollView(
-        slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            sliver: SliverList(
-              delegate: SliverChildListDelegate([
-                _TopBar(
-                  weekWorkoutCount: weekSessions.length,
-                  colors: colors,
-                  onOpenSettings: () {
-                    if (widget.onOpenSettings != null) {
-                      widget.onOpenSettings!();
-                    } else {
-                      _openSettingsPlaceholder(context, colors);
-                    }
-                  },
-                ),
-                const SizedBox(height: 16),
-                _HeatmapHeroCard(
-                  colors: colors,
-                  window: _window,
-                  customRange: _customRange,
-                  activeView: _activeView,
-                  scores: scores,
-                  bodyArtSex: settings.bodyArtSex,
-                  heatmapTone: settings.heatmapTone,
-                  selectedRegion: selectedRegion,
-                  selectedScore: selectedScore,
-                  selectedSetsCount: selectedSetsCount,
-                  onSelectWindow: (window) => _handleWindowTap(context, window),
-                  onChangeView: (view) {
-                    HapticFeedback.selectionClick();
-                    setState(() => _activeView = view);
-                  },
-                  onRegionTap: (region) {
-                    HapticFeedback.selectionClick();
-                    setState(() {
-                      _selectedRegion =
-                          _selectedRegion?.regionId == region.regionId
+      child: RiseScope(
+        id: 'ironlog-home',
+        child: CustomScrollView(
+          key: const PageStorageKey('home-scroll'),
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              sliver: SliverList(
+                delegate: SliverChildListDelegate(
+                  riseAll([
+                    _TopBar(
+                      weekWorkoutCount: weekSessions.length,
+                      colors: colors,
+                      onOpenSettings: () {
+                        if (widget.onOpenSettings != null) {
+                          widget.onOpenSettings!();
+                        } else {
+                          _openSettingsPlaceholder(context, colors);
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    _HeatmapHeroCard(
+                      colors: colors,
+                      window: _window,
+                      customRange: _customRange,
+                      activeView: _activeView,
+                      scores: scores,
+                      bodyArtSex: settings.bodyArtSex,
+                      heatmapTone: settings.heatmapTone,
+                      selectedRegion: selectedRegion,
+                      selectedScore: selectedScore,
+                      selectedSetsCount: selectedSetsCount,
+                      onSelectWindow: (window) =>
+                          _handleWindowTap(context, window),
+                      onChangeView: (view) {
+                        HapticFeedback.selectionClick();
+                        setState(() => _activeView = view);
+                      },
+                      onRegionTap: (region) {
+                        HapticFeedback.selectionClick();
+                        setState(() {
+                          _selectedRegion =
+                              _selectedRegion?.regionId == region.regionId
+                              ? null
+                              : region;
+                        });
+                      },
+                      onExploreMuscle: widget.onExploreMuscle,
+                    ),
+                    const SizedBox(height: 16),
+                    QuickStartStrip(
+                      pausedSession: pausedSession.firstOrNull,
+                      routines: routines,
+                      onResumePaused: pausedSession.isEmpty
                           ? null
-                          : region;
-                    });
-                  },
-                  onExploreMuscle: widget.onExploreMuscle,
+                          : () => widget.onResumePausedSession?.call(
+                              pausedSession.first,
+                            ),
+                      onStartFreeWorkout: widget.onStartFreeWorkout,
+                      onStartRoutine: widget.onStartRoutine,
+                    ),
+                    const SizedBox(height: 16),
+                    RecentSummaryCards(
+                      recentSessions: completedSessions,
+                      weightMetrics: weightMetrics,
+                      weightUnit: settings.weightUnit,
+                      onTapBodyWeight: widget.onOpenBodyWeightAnalytics,
+                    ),
+                  ]),
                 ),
-                const SizedBox(height: 16),
-                QuickStartStrip(
-                  pausedSession: pausedSession.firstOrNull,
-                  routines: routines,
-                  onResumePaused: pausedSession.isEmpty
-                      ? null
-                      : () => widget.onResumePausedSession?.call(
-                          pausedSession.first,
-                        ),
-                  onStartFreeWorkout: widget.onStartFreeWorkout,
-                  onStartRoutine: widget.onStartRoutine,
-                ),
-                const SizedBox(height: 16),
-                RecentSummaryCards(
-                  recentSessions: completedSessions,
-                  weightMetrics: weightMetrics,
-                  weightUnit: settings.weightUnit,
-                  onTapBodyWeight: widget.onOpenBodyWeightAnalytics,
-                ),
-              ]),
-            ),
-          ),
-          SliverToBoxAdapter(
-            child: SizedBox(
-              key: const Key('home-bottom-spacer'),
-              height: math.max(
-                isRestActive ? 192.0 : 112.0,
-                MediaQuery.paddingOf(context).bottom + 24.0,
               ),
             ),
-          ),
-        ],
+            SliverToBoxAdapter(
+              child: SizedBox(
+                key: const Key('home-bottom-spacer'),
+                height: math.max(
+                  isRestActive ? 192.0 : 112.0,
+                  MediaQuery.paddingOf(context).bottom + 24.0,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -376,7 +385,7 @@ class _TopBar extends StatelessWidget {
                       color: colors.accent,
                     ),
                     const SizedBox(width: 5),
-                    Text(
+                    RollingText(
                       greetingText,
                       style: AppTypography.tabularNumbers(
                         AppTypography.caption.copyWith(

@@ -7,6 +7,7 @@ import 'core/providers/settings_providers.dart';
 import 'core/settings/app_settings.dart';
 import 'core/storage/repositories.dart';
 import 'core/theme/app_theme.dart';
+import 'core/ui/glass/glass_recede.dart';
 import 'features/shell/app_shell_page.dart';
 
 class FitnessRecordApp extends ConsumerWidget {
@@ -26,6 +27,9 @@ class FitnessRecordApp extends ConsumerWidget {
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       themeMode: resolvedMode,
+      builder: (context, child) => GlassRecede(
+        child: child ?? const SizedBox.shrink(),
+      ),
       home: home ?? const AppShellPage(),
     );
   }

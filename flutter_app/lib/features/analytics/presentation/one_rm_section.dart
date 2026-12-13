@@ -17,6 +17,8 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/ui/glass/glass_card.dart';
 import '../../../core/ui/glass/glass_sheet.dart';
+import '../../../core/ui/motion/entrance.dart';
+import '../../../core/ui/motion/rolling_text.dart';
 import '../../exercises/data/exercise_dataset_loader.dart';
 import '../../exercises/presentation/exercise_localization.dart';
 import '../../workout/application/exercise_ranking.dart';
@@ -107,12 +109,16 @@ class _OneRmSectionState extends ConsumerState<OneRmSection> {
     final selectedExercise = selectedId == null ? null : catalogById[selectedId];
     final summary = selectedId == null ? null : summariesById[selectedId];
 
-    return CustomScrollView(
-      slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 128),
-          sliver: SliverList(
-            delegate: SliverChildListDelegate([
+    return RiseScope(
+      id: 'ironlog-one-rm',
+      child: CustomScrollView(
+        key: const PageStorageKey('one-rm-scroll'),
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 128),
+            sliver: SliverList(
+              delegate: SliverChildListDelegate(
+                riseAll([
               _ExerciseSelectorCard(
                 selectedExercise: selectedExercise,
                 exercisesWithData: exercisesWithData,
@@ -166,10 +172,11 @@ class _OneRmSectionState extends ConsumerState<OneRmSection> {
                   colors: colors,
                 ),
               ],
-            ]),
+            ])),
           ),
         ),
       ],
+      ),
     );
   }
 
@@ -410,7 +417,7 @@ class _OneRmHeroCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          Text(
+          RollingText(
             formatWeightLabel(peakKg, weightUnit),
             style: AppTypography.tabularNumbers(
               AppTypography.heroMetric.copyWith(color: colors.accent),

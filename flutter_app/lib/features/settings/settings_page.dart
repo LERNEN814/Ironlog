@@ -13,6 +13,7 @@ import '../../core/settings/app_settings.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/ui/glass/glass_card.dart';
+import '../../core/ui/motion/entrance.dart';
 import '../heatmap/presentation/gymmane/heat_palette.dart';
 import 'backup_actions.dart';
 
@@ -177,12 +178,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
-      body: CustomScrollView(
-        slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
-            sliver: SliverList(
-              delegate: SliverChildListDelegate([
+      body: RiseScope(
+        id: 'ironlog-settings',
+        once: false,
+        child: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
+              sliver: SliverList(
+                delegate: SliverChildListDelegate(
+                  riseAll([
                 _SectionLabel(title: '外观与单位', colors: colors),
                 const SizedBox(height: 8),
                 GlassCard(
@@ -621,13 +626,30 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           color: colors.accent,
                         ),
                       ),
+                      const SizedBox(height: 10),
+                      const Divider(height: 1),
+                      const SizedBox(height: 10),
+                      Text(
+                        '解剖热力图与动效组件开源致谢',
+                        style: AppTypography.label.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'GymMane UI Kit (GPL-3.0) - https://github.com/InlitX/GymMane',
+                        style: AppTypography.caption.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
                     ],
                   ),
                 ),
-              ]),
+              ])),
             ),
           ),
         ],
+      ),
       ),
     );
   }

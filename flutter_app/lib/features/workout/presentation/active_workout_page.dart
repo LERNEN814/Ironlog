@@ -19,6 +19,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/ui/glass/glass_card.dart';
 import '../../../core/ui/glass/glass_sheet.dart';
+import '../../../core/ui/motion/rest_glow.dart';
 import '../../analytics/domain/personal_records.dart';
 import '../../exercises/data/exercise_dataset_loader.dart';
 import '../../exercises/presentation/exercise_detail_sheet.dart';
@@ -57,6 +58,7 @@ class ActiveWorkoutPage extends ConsumerStatefulWidget {
 class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
   static const Uuid _uuid = Uuid();
 
+  final GlobalKey<RestGlowState> _restGlowKey = GlobalKey<RestGlowState>();
   late final PageController _pageController;
   late List<WorkoutRoutineExercise> _exercises;
   late List<List<ExerciseSet>> _sets;
@@ -919,6 +921,12 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
         ? widget.sessionTitle!
         : '正在训练';
 
+    ref.listen<RestTimerState>(restTimerProvider, (previous, next) {
+      if (previous != null && !previous.justFinished && next.justFinished) {
+        _restGlowKey.currentState?.flash();
+      }
+    });
+
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -926,8 +934,11 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
           unawaited(_pauseWorkout());
         }
       },
-      child: Scaffold(
-        appBar: AppBar(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Scaffold(
+            appBar: AppBar(
           leading: IconButton(
             tooltip: '暂停并返回',
             icon: const Icon(Icons.arrow_back_rounded),
@@ -1025,6 +1036,9 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
         ],
       ),
     ),
+    RestGlow(key: _restGlowKey),
+        ],
+      ),
     );
   }
 }

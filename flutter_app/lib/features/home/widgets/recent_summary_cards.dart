@@ -11,6 +11,7 @@ import '../../../core/models/workout_session.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/ui/glass/glass_card.dart';
+import '../../../core/ui/motion/rolling_text.dart';
 
 const double _kgToLb = 2.2046226218;
 
@@ -290,7 +291,7 @@ class _BodyWeightSparklineCard extends StatelessWidget {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    RollingText(
                       '${latestValue.toStringAsFixed(1)} ${weightUnit.name}',
                       style: AppTypography.tabularNumbers(
                         AppTypography.sectionTitle,

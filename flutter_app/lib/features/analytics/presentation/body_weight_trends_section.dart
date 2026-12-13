@@ -18,6 +18,7 @@ import '../../../core/settings/app_settings.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/ui/glass/glass_card.dart';
+import '../../../core/ui/motion/entrance.dart';
 import '../../exercises/data/exercise_dataset_loader.dart';
 import '../../exercises/presentation/exercise_localization.dart';
 import '../../heatmap/application/muscle_load_aggregator.dart';
@@ -146,12 +147,16 @@ class _BodyWeightTrendsSectionState
         return cmp != 0 ? cmp : a.key.compareTo(b.key);
       });
 
-    return CustomScrollView(
-      slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 128),
-          sliver: SliverList(
-            delegate: SliverChildListDelegate([
+    return RiseScope(
+      id: 'ironlog-body-weight',
+      child: CustomScrollView(
+        key: const PageStorageKey('body-weight-scroll'),
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 128),
+            sliver: SliverList(
+              delegate: SliverChildListDelegate(
+                riseAll([
               _QuickWeightEntryCard(
                 controller: _weightController,
                 weightUnit: settings.weightUnit,
@@ -194,10 +199,11 @@ class _BodyWeightTrendsSectionState
                       _showMetricEditor(context, settings.weightUnit, metric),
                 ),
               ],
-            ]),
+            ])),
           ),
         ),
       ],
+      ),
     );
   }
 

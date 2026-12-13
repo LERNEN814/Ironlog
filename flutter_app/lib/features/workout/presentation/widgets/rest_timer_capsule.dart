@@ -7,6 +7,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/ui/glass/iron_glass_surface.dart';
 import '../../../../core/ui/motion/pressable_scale.dart';
+import '../../../../core/ui/motion/rolling_text.dart';
 import '../../application/rest_timer_controller.dart';
 
 /// Floating Liquid Glass capsule displaying the wall-clock-anchored rest
@@ -115,8 +116,9 @@ class _RestTimerCapsuleState extends ConsumerState<RestTimerCapsule> {
                             FittedBox(
                               fit: BoxFit.scaleDown,
                               alignment: Alignment.centerLeft,
-                              child: Text(
+                              child: RollingText(
                                 formatted,
+                                countsDown: true,
                                 style: AppTypography.tabularNumbers(
                                   AppTypography.sectionTitle.copyWith(
                                     color: colors.accent,
