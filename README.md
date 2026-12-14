@@ -36,7 +36,8 @@
 
 ### 6. 纯离线与本地数据掌控
 - **零网络权限**：`AndroidManifest.xml` 不申请 `INTERNET` 权限，所有训练记录、分化计划、体重日志与自定义偏好均保存在设备本地（Hive CE + SharedPreferences）。
-- 支持 **JSON 全量备份/恢复** 与 **CSV 导出**，随时迁移或存档个人训练数据。
+- 支持 **本地文件 `.json` 备份/导入** 与 **`.csv` 导出**（默认调起系统本地文件保存与选择器，也保留分享、复制与粘贴备选方案）。
+- 如需从其他健身 App 迁移历史数据，可直接将 [`docs/AI_DATA_IMPORT_GUIDE.md`](docs/AI_DATA_IMPORT_GUIDE.md) 交给 AI 作为整理规范文档。
 
 ---
 
@@ -66,7 +67,9 @@ Ironlog/
 │   ├── lib/                     # 核心主题、玻璃/动效原语、数据层与各功能模块
 │   ├── test/                    # 单元测试与 Widget 测试
 │   └── THIRD_PARTY_NOTICES.md   # 第三方资源与开源许可声明
-├── docs/superpowers/            # v2.0.0 重构设计规范与实施计划
+├── docs/
+│   ├── AI_DATA_IMPORT_GUIDE.md  # 给 AI 的历史训练/身体数据整理与兼容指南
+│   └── superpowers/             # v2.0.0 重构设计规范与实施计划
 ├── NOTICE                       # 仓库根目录第三方声明
 └── README.md
 ```

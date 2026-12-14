@@ -555,7 +555,17 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       ListTile(
                         leading: const Icon(Icons.data_object_rounded),
                         title: const Text('导出 JSON 备份'),
-                        subtitle: const Text('可往返解析的完整本地数据与设置'),
+                        subtitle: const Text('默认保存为本地 .json 文件（完整数据与设置）'),
+                        trailing: IconButton(
+                          tooltip: '预览/分享/复制',
+                          icon: const Icon(Icons.more_horiz_rounded),
+                          onPressed: () => BackupActions.exportData(
+                            context,
+                            ref,
+                            asCsv: false,
+                            openPreview: true,
+                          ),
+                        ),
                         onTap: () => BackupActions.exportData(
                           context,
                           ref,
@@ -566,7 +576,17 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       ListTile(
                         leading: const Icon(Icons.table_chart_outlined),
                         title: const Text('导出 CSV'),
-                        subtitle: const Text('适合查看或表格分析训练组明细'),
+                        subtitle: const Text('默认保存为本地 .csv 文件（训练组明细）'),
+                        trailing: IconButton(
+                          tooltip: '预览/分享/复制',
+                          icon: const Icon(Icons.more_horiz_rounded),
+                          onPressed: () => BackupActions.exportData(
+                            context,
+                            ref,
+                            asCsv: true,
+                            openPreview: true,
+                          ),
+                        ),
                         onTap: () =>
                             BackupActions.exportData(context, ref, asCsv: true),
                       ),
@@ -574,7 +594,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       ListTile(
                         leading: const Icon(Icons.file_open_outlined),
                         title: const Text('导入 JSON 备份'),
-                        subtitle: const Text('校验版本后原子替换本机记录（失败自动回滚）'),
+                        subtitle: const Text('默认选择本地 .json 文件，校验后原子替换（失败自动回滚）'),
+                        trailing: IconButton(
+                          tooltip: '粘贴 JSON 文本导入',
+                          icon: const Icon(Icons.content_paste_go_rounded),
+                          onPressed: () => BackupActions.importJson(
+                            context,
+                            ref,
+                            preferPaste: true,
+                          ),
+                        ),
                         onTap: () => BackupActions.importJson(context, ref),
                       ),
                     ],

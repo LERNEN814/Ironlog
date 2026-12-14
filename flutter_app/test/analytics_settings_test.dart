@@ -1,3 +1,5 @@
+import 'dart:io';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_liquid_glasses/flutter_liquid_glasses.dart';
@@ -71,11 +73,34 @@ class _RecordingRestAudioBridge implements RestAudioBridge {
 }
 
 class _FakePlatformExportService extends PlatformExportService {
-  _FakePlatformExportService();
+  _FakePlatformExportService({
+    PlatformFileSaveResult? nextSaveResult,
+    PlatformFilePickResult? nextPickResult,
+  }) : _nextSaveResult =
+           nextSaveResult ??
+           const PlatformFileSaveResult(
+             status: PlatformFileSaveStatus.saved,
+             fileName: 'mock-saved-file',
+           ),
+       _nextPickResult =
+           nextPickResult ??
+           const PlatformFilePickResult(
+             status: PlatformFilePickStatus.cancelled,
+           );
+
+  final PlatformFileSaveResult _nextSaveResult;
+  PlatformFilePickResult _nextPickResult;
 
   String? lastFileName;
   String? lastContent;
   String? lastMimeType;
+
+  int saveCallCount = 0;
+  String? lastSavedFileName;
+  String? lastSavedContent;
+  String? lastSavedMimeType;
+
+  int pickCallCount = 0;
 
   @override
   Future<PlatformExportStatus> shareText({
@@ -87,6 +112,31 @@ class _FakePlatformExportService extends PlatformExportService {
     lastContent = content;
     lastMimeType = mimeType;
     return PlatformExportStatus.shared;
+  }
+
+  @override
+  Future<PlatformFileSaveResult> saveTextFile({
+    required String fileName,
+    required String content,
+    required String mimeType,
+  }) async {
+    saveCallCount += 1;
+    lastSavedFileName = fileName;
+    lastSavedContent = content;
+    lastSavedMimeType = mimeType;
+    return _nextSaveResult;
+  }
+
+  @override
+  Future<PlatformFilePickResult> pickTextFile({
+    List<String> mimeTypes = const [
+      'application/json',
+      'text/plain',
+      'application/octet-stream',
+    ],
+  }) async {
+    pickCallCount += 1;
+    return _nextPickResult;
   }
 }
 
@@ -335,6 +385,13 @@ void main() {
             restAudioBridgeProvider.overrideWithValue(
               _RecordingRestAudioBridge(),
             ),
+            platformExportServiceProvider.overrideWithValue(
+              _FakePlatformExportService(
+                nextPickResult: const PlatformFilePickResult(
+                  status: PlatformFilePickStatus.unavailable,
+                ),
+              ),
+            ),
           ],
           child: const FitnessRecordApp(home: AppShellPage()),
         ),
@@ -491,26 +548,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('已连接耳机，提示音仅从耳机播放'), findsOneWidget);
 
-      // Export JSON backup
+      // Export JSON backup via preview/share/copy action
       await tester.scrollUntilVisible(
         find.text('导出 JSON 备份'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('导出 JSON 备份'));
+      await tester.tap(find.byTooltip('预览/分享/复制').first);
       await tester.pumpAndSettle();
       expect(find.text('JSON 备份预览'), findsOneWidget);
       await tester.tap(find.text('分享'));
       await tester.pumpAndSettle();
-      expect(exportService.lastFileName, 'fitness-backup.json');
+      expect(
+        exportService.lastFileName,
+        matches(RegExp(r'^ironlog-backup-\d{8}\.json$')),
+      );
       expect(exportService.lastMimeType, 'application/json');
       expect(exportService.lastContent, contains('keep-ex'));
       await tester.tap(find.text('取消'));
       await tester.pumpAndSettle();
 
-      // Invalid JSON import preserves existing data
-      await tester.tap(find.text('导入 JSON 备份'));
+      // Invalid JSON import via paste fallback preserves existing data
+      await tester.tap(find.byTooltip('粘贴 JSON 文本导入'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).last, '{invalid json');
       await tester.tap(find.text('校验并导入'));
@@ -518,7 +578,7 @@ void main() {
       expect(find.textContaining('导入失败'), findsOneWidget);
       expect(await repositories.exerciseTemplates.list(), hasLength(1));
 
-      // Valid JSON import replaces repositories and restores settings atomically
+      // Valid JSON import via paste fallback replaces repositories and restores settings atomically
       final importBundle = BackupCodec.createBundle(
         templates: [
           ExerciseTemplate(
@@ -567,7 +627,7 @@ void main() {
       );
       final encodedImport = BackupCodec.encodeJson(importBundle);
 
-      await tester.tap(find.text('导入 JSON 备份'));
+      await tester.tap(find.byTooltip('粘贴 JSON 文本导入'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).last, encodedImport);
       await tester.tap(find.text('校验并导入'));
@@ -653,6 +713,13 @@ void main() {
             exerciseDatasetProvider.overrideWith((ref) async => const []),
             restAudioBridgeProvider.overrideWithValue(
               _RecordingRestAudioBridge(),
+            ),
+            platformExportServiceProvider.overrideWithValue(
+              _FakePlatformExportService(
+                nextPickResult: const PlatformFilePickResult(
+                  status: PlatformFilePickStatus.unavailable,
+                ),
+              ),
             ),
           ],
           child: const FitnessRecordApp(
@@ -811,7 +878,7 @@ void main() {
         300,
       );
 
-      // Export CSV
+      // Default CSV export saves directly to a local file
       await tester.scrollUntilVisible(
         find.text('导出 CSV'),
         200,
@@ -820,10 +887,27 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('导出 CSV'));
       await tester.pumpAndSettle();
+      expect(exportService.saveCallCount, 1);
+      expect(
+        exportService.lastSavedFileName,
+        matches(RegExp(r'^ironlog-workouts-\d{8}\.csv$')),
+      );
+      expect(exportService.lastSavedMimeType, 'text/csv');
+      expect(exportService.lastSavedContent, contains('csv-session'));
+      expect(find.textContaining('已保存到本地文件：mock-saved-file'), findsOneWidget);
+
+      // Trailing preview button still opens preview dialog and shares CSV
+      final previewButtons = find.byTooltip('预览/分享/复制');
+      expect(previewButtons, findsNWidgets(2));
+      await tester.tap(previewButtons.last);
+      await tester.pumpAndSettle();
       expect(find.text('CSV 导出预览'), findsOneWidget);
       await tester.tap(find.text('分享'));
       await tester.pumpAndSettle();
-      expect(exportService.lastFileName, 'workout-export.csv');
+      expect(
+        exportService.lastFileName,
+        matches(RegExp(r'^ironlog-workouts-\d{8}\.csv$')),
+      );
       expect(exportService.lastMimeType, 'text/csv');
       expect(exportService.lastContent, contains('csv-session'));
       await tester.tap(find.text('取消'));
@@ -831,6 +915,191 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'SettingsPage default JSON export saves file and default JSON import picks, confirms, and restores data',
+    (tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 3.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final repositories = FitnessRepositories.inMemory();
+      final incomingBundle = BackupCodec.createBundle(
+        templates: [
+          ExerciseTemplate(
+            id: 'custom-hip-thrust',
+            name: '杠铃臀推',
+            bodyPart: 'upper legs',
+            equipment: 'barbell',
+            targetMuscleIds: const ['glutes', 'hamstrings'],
+            createdAt: DateTime.utc(2026, 12, 14),
+            updatedAt: DateTime.utc(2026, 12, 14),
+          ),
+        ],
+        sessions: [
+          WorkoutSession(
+            id: 'picked-session',
+            startedAt: DateTime.utc(2026, 12, 14, 9),
+            endedAt: DateTime.utc(2026, 12, 14, 10),
+            exerciseOrder: const ['exercise-dataset:0025'],
+            sets: const [
+              ExerciseSet(
+                id: 'picked-set-1',
+                exerciseId: 'exercise-dataset:0025',
+                setIndex: 0,
+                reps: 8,
+                weight: 82.5,
+                completed: true,
+              ),
+            ],
+            sleepQuality: 5,
+            energyLevel: 4,
+          ),
+        ],
+        metrics: [
+          BodyMetric(
+            id: 'picked-weight',
+            measuredAt: DateTime.utc(2026, 12, 14),
+            type: BodyMetricType.weight,
+            value: 74.2,
+            unit: 'kg',
+          ),
+        ],
+        settings: const AppSettings(
+          weightUnit: WeightUnit.lb,
+          defaultRestSeconds: 120,
+        ).toJson(),
+      );
+      final encodedIncoming = '\uFEFF${BackupCodec.encodeJson(incomingBundle)}';
+      final exportService = _FakePlatformExportService(
+        nextSaveResult: const PlatformFileSaveResult(
+          status: PlatformFileSaveStatus.saved,
+          fileName: 'ironlog-backup-20261214.json',
+        ),
+        nextPickResult: PlatformFilePickResult(
+          status: PlatformFilePickStatus.picked,
+          fileName: 'migrated-workouts.json',
+          content: encodedIncoming,
+        ),
+      );
+
+      late ProviderContainer container;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            fitnessRepositoriesProvider.overrideWithValue(repositories),
+            exerciseDatasetProvider.overrideWith((ref) async => const []),
+            restAudioBridgeProvider.overrideWithValue(
+              _RecordingRestAudioBridge(),
+            ),
+            platformExportServiceProvider.overrideWithValue(exportService),
+          ],
+          child: FitnessRecordApp(
+            home: Builder(
+              builder: (context) {
+                container = ProviderScope.containerOf(context);
+                return const SettingsPage();
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Default JSON export invokes saveTextFile directly
+      await tester.scrollUntilVisible(
+        find.text('导入 JSON 备份'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('导出 JSON 备份'));
+      await tester.pumpAndSettle();
+      expect(exportService.saveCallCount, 1);
+      expect(
+        exportService.lastSavedFileName,
+        matches(RegExp(r'^ironlog-backup-\d{8}\.json$')),
+      );
+      expect(exportService.lastSavedMimeType, 'application/json');
+      expect(
+        find.textContaining('已保存到本地文件：ironlog-backup-20261214.json'),
+        findsOneWidget,
+      );
+
+      // Default JSON import invokes pickTextFile, confirms, and restores data
+      await tester.tap(find.text('导入 JSON 备份'));
+      await tester.pumpAndSettle();
+      expect(exportService.pickCallCount, 1);
+      expect(find.text('确认导入本地备份'), findsOneWidget);
+      expect(find.text('文件：migrated-workouts.json'), findsOneWidget);
+      expect(find.textContaining('1 个动作、1 次训练、0 个训练模板、1 条身体数据'), findsOneWidget);
+
+      await tester.tap(find.text('确认导入'));
+      await tester.pumpAndSettle();
+
+      expect((await repositories.workoutSessions.list()).single.id, 'picked-session');
+      expect((await repositories.bodyMetrics.list()).single.value, closeTo(74.2, 0.001));
+      expect(
+        container.read(appSettingsProvider).requireValue.weightUnit,
+        WeightUnit.lb,
+      );
+      expect(
+        container.read(appSettingsProvider).requireValue.defaultRestSeconds,
+        120,
+      );
+      expect(find.textContaining('已导入 1 个动作、1 次训练'), findsOneWidget);
+
+      // Invalid picked JSON reports error and keeps restored data intact
+      exportService._nextPickResult = const PlatformFilePickResult(
+        status: PlatformFilePickStatus.picked,
+        fileName: 'broken.json',
+        content: '{"backupVersion": 99}',
+      );
+      await tester.tap(find.text('导入 JSON 备份'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('导入失败：不支持的备份版本'), findsOneWidget);
+      expect((await repositories.workoutSessions.list()).single.id, 'picked-session');
+
+      // Cancelling confirmation leaves data untouched
+      exportService._nextPickResult = PlatformFilePickResult(
+        status: PlatformFilePickStatus.picked,
+        fileName: 'cancelled.json',
+        content: BackupCodec.encodeJson(
+          BackupCodec.createBundle(
+            templates: const [],
+            sessions: const [],
+            metrics: const [],
+          ),
+        ),
+      );
+      await tester.tap(find.text('导入 JSON 备份'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect((await repositories.workoutSessions.list()).single.id, 'picked-session');
+
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test('AI data import guide JSON example decodes cleanly with BackupCodec', () {
+    final guideFile = File('../docs/AI_DATA_IMPORT_GUIDE.md');
+    expect(guideFile.existsSync(), isTrue);
+    final markdown = guideFile.readAsStringSync();
+    final match = RegExp(
+      r'## 八、完整可直接导入的 JSON 示例[\s\S]*?```json\r?\n([\s\S]*?)\r?\n```',
+    ).firstMatch(markdown);
+    expect(match, isNotNull);
+
+    final bundle = BackupCodec.decodeJson(match!.group(1)!);
+    expect(bundle.backupVersion, 2);
+    expect(bundle.exerciseTemplates, hasLength(1));
+    expect(bundle.workoutSessions, hasLength(1));
+    expect(bundle.workoutSessions.single.sets, hasLength(4));
+    expect(bundle.bodyMetrics, hasLength(2));
+    expect(bundle.workoutRoutineTemplates, hasLength(1));
+  });
 
   testWidgets(
     'BackupActions.importJson keeps AppSettings unchanged when replaceBackup fails',
@@ -856,6 +1125,13 @@ void main() {
             exerciseDatasetProvider.overrideWith((ref) async => const []),
             restAudioBridgeProvider.overrideWithValue(
               _RecordingRestAudioBridge(),
+            ),
+            platformExportServiceProvider.overrideWithValue(
+              _FakePlatformExportService(
+                nextPickResult: const PlatformFilePickResult(
+                  status: PlatformFilePickStatus.unavailable,
+                ),
+              ),
             ),
           ],
           child: FitnessRecordApp(
