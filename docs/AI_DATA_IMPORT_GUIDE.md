@@ -1,4 +1,4 @@
-# IronLog 数据迁移与 AI 整理指南（兼容 v2.0.0）
+# IronLog 数据迁移与 AI 整理指南（兼容 v2.0+）
 
 本文档用于指导用户或 AI 助手，将其他健身 App（如 Strong、Hevy、GymMane、FitNotes、OpenGym 或自建 Excel/CSV 表格）的历史训练记录与身体数据，清洗并转换为 **100% 兼容 IronLog 的本地 `.json` 备份文件**，随后在 IronLog「设置 -> 提醒与备份 -> 导入 JSON 备份」中直接选择该本地文件完成导入。
 

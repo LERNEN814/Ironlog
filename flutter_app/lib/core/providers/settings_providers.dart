@@ -122,6 +122,29 @@ class AppSettingsNotifier extends AsyncNotifier<AppSettings> {
     );
   }
 
+  Future<bool> setExerciseWeightMode(
+    AppSettings current,
+    String exerciseId,
+    String mode,
+  ) async {
+    final trimmed = exerciseId.trim();
+    if (trimmed.isEmpty) return true;
+    final normalized = mode == 'perSide' ? 'perSide' : 'total';
+    final next = Map<String, String>.from(current.exerciseWeightModes);
+    if (normalized == 'total') {
+      next.remove(trimmed);
+    } else {
+      next[trimmed] = normalized;
+    }
+    return _save(
+      current.copyWith(
+        exerciseWeightModes: next.isEmpty
+            ? const <String, String>{}
+            : Map<String, String>.unmodifiable(next),
+      ),
+    );
+  }
+
   Future<bool> restore(AppSettings settings) => _save(settings);
 
   Future<bool> _save(AppSettings next) async {

@@ -21,6 +21,7 @@ import '../../../core/ui/glass/glass_card.dart';
 import '../../../core/ui/glass/glass_sheet.dart';
 import '../../exercises/data/exercise_dataset_loader.dart';
 import '../../exercises/presentation/exercise_localization.dart';
+import '../../exercises/presentation/exercise_media_stage.dart';
 import '../../heatmap/presentation/gymmane/calendar_heatmap.dart';
 import '../../heatmap/presentation/gymmane/heat_norm.dart';
 import '../../workout/application/weight_utils.dart';
@@ -41,6 +42,7 @@ class HistoryCalendarSection extends ConsumerStatefulWidget {
 class _HistoryCalendarSectionState
     extends ConsumerState<HistoryCalendarSection> {
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
+  int _monthTransitionDir = 1;
   DateTime? _selectedDay;
   DateTimeRange? _dateRange;
   String? _actionFilter;
@@ -48,8 +50,10 @@ class _HistoryCalendarSectionState
   final Set<String> _dismissedSessionIds = <String>{};
 
   void _changeMonth(int delta) {
+    if (delta == 0) return;
     HapticFeedback.selectionClick();
     setState(() {
+      _monthTransitionDir = delta > 0 ? 1 : -1;
       _month = DateTime(_month.year, _month.month + delta);
     });
   }
@@ -186,6 +190,7 @@ class _HistoryCalendarSectionState
           sliver: SliverToBoxAdapter(
             child: _CalendarCard(
               month: _month,
+              transitionDir: _monthTransitionDir,
               selectedDay: _selectedDay,
               canGoForward: canGoForward,
               sessionsByDay: sessionsByDay,
@@ -195,11 +200,23 @@ class _HistoryCalendarSectionState
               onTapDay: (day, inMonth) {
                 HapticFeedback.selectionClick();
                 setState(() {
-                  _selectedDay = _selectedDay == day ? null : day;
+                  _selectedDay = day;
                   if (!inMonth) {
+                    _monthTransitionDir =
+                        DateTime(day.year, day.month).isAfter(_month) ? 1 : -1;
                     _month = DateTime(day.year, day.month);
                   }
                 });
+                final daySessions = sessionsByDay[day] ?? const <WorkoutSession>[];
+                unawaited(
+                  _openDayWorkoutsSheet(
+                    context: context,
+                    day: day,
+                    daySessions: daySessions,
+                    exercisesById: exercisesById,
+                    weightUnit: settings.weightUnit,
+                  ),
+                );
               },
             ),
           ),
@@ -432,12 +449,23 @@ class _HistoryCalendarSectionState
                       exercisesById: exercisesById,
                       weightUnit: settings.weightUnit,
                       colors: colors,
-                      onTap: () => _openSessionDetail(
-                        context,
-                        session,
-                        exercisesById,
-                        settings.weightUnit,
-                      ),
+                      onTap: () {
+                        final local = session.startedAt.toLocal();
+                        final sessionDay = DateTime(
+                          local.year,
+                          local.month,
+                          local.day,
+                        );
+                        unawaited(
+                          _openDayWorkoutsSheet(
+                            context: context,
+                            day: sessionDay,
+                            daySessions: [session],
+                            exercisesById: exercisesById,
+                            weightUnit: settings.weightUnit,
+                          ),
+                        );
+                      },
                     ),
                   ),
                 );
@@ -462,40 +490,6 @@ class _HistoryCalendarSectionState
           ),
         ),
       ],
-    );
-  }
-
-  Future<void> _openSessionDetail(
-    BuildContext context,
-    WorkoutSession session,
-    Map<String, ExerciseTemplate> exercisesById,
-    WeightUnit weightUnit,
-  ) async {
-    await showIronGlassSheet<void>(
-      context: context,
-      builder: (sheetContext) => _SessionDetailSheet(
-        session: session,
-        exercisesById: exercisesById,
-        weightUnit: weightUnit,
-        onResumePaused: (session.isPaused || session.isInProgress)
-            ? () {
-                Navigator.of(sheetContext).pop();
-                unawaited(resumePausedWorkoutFlow(context, ref, session));
-              }
-            : null,
-        onSave: (updated) async {
-          await ref.read(workoutSessionsProvider.notifier).save(updated);
-        },
-        onDelete: () async {
-          if (mounted) {
-            setState(() => _dismissedSessionIds.add(session.id));
-          }
-          await _deleteSession(session.id);
-        },
-        onPinAsRoutine: session.isCompleted
-            ? () => _pinAsRoutine(context, session, exercisesById)
-            : null,
-      ),
     );
   }
 
@@ -567,11 +561,73 @@ class _HistoryCalendarSectionState
       ).showSnackBar(const SnackBar(content: Text('已保存为分化计划。')));
     }
   }
+
+  Future<void> _openDayWorkoutsSheet({
+    required BuildContext context,
+    required DateTime day,
+    required List<WorkoutSession> daySessions,
+    required Map<String, ExerciseTemplate> exercisesById,
+    required WeightUnit weightUnit,
+  }) async {
+    final parentContext = context;
+    await showIronGlassSheet<void>(
+      context: context,
+      builder: (sheetContext) => _DayWorkoutsSheet(
+        day: day,
+        sessions: daySessions,
+        exercisesById: exercisesById,
+        weightUnit: weightUnit,
+        onEditSession: (session) {
+          Navigator.of(sheetContext).pop();
+          if (parentContext.mounted) {
+            unawaited(editWorkoutSessionFlow(parentContext, ref, session));
+          }
+        },
+        onResumeSession: (session) {
+          Navigator.of(sheetContext).pop();
+          if (parentContext.mounted) {
+            unawaited(resumePausedWorkoutFlow(parentContext, ref, session));
+          }
+        },
+        onPinAsRoutine: (session) async {
+          await _pinAsRoutine(sheetContext, session, exercisesById);
+        },
+        onDeleteSession: (session) async {
+          final confirmed = await showDialog<bool>(
+            context: sheetContext,
+            builder: (dialogContext) => AlertDialog(
+              title: const Text('删除此次训练记录？'),
+              content: const Text('删除后无法恢复该次训练的动作组数与统计数据。'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(dialogContext, true),
+                  child: const Text('删除'),
+                ),
+              ],
+            ),
+          );
+          if (confirmed != true) return;
+          if (mounted) {
+            setState(() => _dismissedSessionIds.add(session.id));
+          }
+          await _deleteSession(session.id);
+          if (sheetContext.mounted) {
+            Navigator.of(sheetContext).pop();
+          }
+        },
+      ),
+    );
+  }
 }
 
 class _CalendarCard extends StatelessWidget {
   const _CalendarCard({
     required this.month,
+    required this.transitionDir,
     required this.selectedDay,
     required this.canGoForward,
     required this.sessionsByDay,
@@ -582,6 +638,7 @@ class _CalendarCard extends StatelessWidget {
   });
 
   final DateTime month;
+  final int transitionDir;
   final DateTime? selectedDay;
   final bool canGoForward;
   final Map<DateTime, List<WorkoutSession>> sessionsByDay;
@@ -599,156 +656,200 @@ class _CalendarCard extends StatelessWidget {
 
     return GlassCard(
       padding: const EdgeInsets.all(14),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  DateFormat('yyyy年M月').format(month),
-                  style: AppTypography.cardTitle,
-                ),
-              ),
-              IconButton(
-                tooltip: '上个月',
-                onPressed: () => onChangeMonth(-1),
-                icon: const Icon(Icons.chevron_left_rounded),
-              ),
-              IconButton(
-                tooltip: '下个月',
-                onPressed: canGoForward ? () => onChangeMonth(1) : null,
-                icon: const Icon(Icons.chevron_right_rounded),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              for (final weekday in const ['日', '一', '二', '三', '四', '五', '六'])
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onHorizontalDragEnd: (details) {
+          final vx = details.primaryVelocity ?? 0;
+          if (vx < -240 && canGoForward) {
+            onChangeMonth(1);
+          } else if (vx > 240) {
+            onChangeMonth(-1);
+          }
+        },
+        child: Column(
+          children: [
+            Row(
+              children: [
                 Expanded(
-                  child: Center(
-                    child: Text(
-                      '周$weekday',
-                      style: AppTypography.label.copyWith(
-                        color: colors.textSecondary,
+                  child: Row(
+                    children: [
+                      Text(
+                        DateFormat('yyyy年M月').format(month),
+                        style: AppTypography.cardTitle,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '左右滑动切月',
+                        style: AppTypography.label.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: '上个月',
+                  onPressed: () => onChangeMonth(-1),
+                  icon: const Icon(Icons.chevron_left_rounded),
+                ),
+                IconButton(
+                  tooltip: '下个月',
+                  onPressed: canGoForward ? () => onChangeMonth(1) : null,
+                  icon: const Icon(Icons.chevron_right_rounded),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                for (final weekday in const ['日', '一', '二', '三', '四', '五', '六'])
+                  Expanded(
+                    child: Center(
+                      child: Text(
+                        '周$weekday',
+                        style: AppTypography.label.copyWith(
+                          color: colors.textSecondary,
+                        ),
                       ),
                     ),
                   ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: cellCount,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 7,
-              mainAxisExtent: 54,
-              mainAxisSpacing: 4,
-              crossAxisSpacing: 4,
+              ],
             ),
-            itemBuilder: (context, index) {
-              final date = DateTime(
-                firstDay.year,
-                firstDay.month,
-                1 - offset + index,
-              );
-              final day = DateTime(date.year, date.month, date.day);
-              final daySessions = sessionsByDay[day] ?? const [];
-              final parts = _collectDayMuscleLabels(daySessions, exercisesById);
-              final inMonth =
-                  date.month == month.month && date.year == month.year;
-              final selected = selectedDay == day;
-              final hasSessions = daySessions.isNotEmpty;
-              final dayColor = _dayHighlightColor(
-                daySessions,
-                exercisesById,
-                colors,
-              );
+            const SizedBox(height: 8),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              transitionBuilder: (child, animation) {
+                final begin = Offset(transitionDir >= 0 ? 0.14 : -0.14, 0);
+                return FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: begin,
+                      end: Offset.zero,
+                    ).animate(animation),
+                    child: child,
+                  ),
+                );
+              },
+              child: GridView.builder(
+                key: ValueKey('cal-grid-${month.year}-${month.month}'),
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: cellCount,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 7,
+                  mainAxisExtent: 54,
+                  mainAxisSpacing: 4,
+                  crossAxisSpacing: 4,
+                ),
+                itemBuilder: (context, index) {
+                  final date = DateTime(
+                    firstDay.year,
+                    firstDay.month,
+                    1 - offset + index,
+                  );
+                  final day = DateTime(date.year, date.month, date.day);
+                  final daySessions = sessionsByDay[day] ?? const [];
+                  final parts = _collectDayMuscleLabels(
+                    daySessions,
+                    exercisesById,
+                  );
+                  final inMonth =
+                      date.month == month.month && date.year == month.year;
+                  final selected = selectedDay == day;
+                  final hasSessions = daySessions.isNotEmpty;
+                  final dayColor = _dayHighlightColor(
+                    daySessions,
+                    exercisesById,
+                    colors,
+                  );
 
-              return Semantics(
-                button: true,
-                selected: selected,
-                label: [
-                  DateFormat('yyyy年MM月dd日').format(date),
-                  if (hasSessions) '训练 ${parts.join('、')}',
-                ].join('，'),
-                child: Material(
-                  color: selected
-                      ? colors.accent.withValues(alpha: 0.2)
-                      : hasSessions
-                      ? dayColor.withValues(alpha: 0.1)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(10),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: () => onTapDay(day, inMonth),
-                    child: Container(
-                      decoration: BoxDecoration(
+                  return Semantics(
+                    button: true,
+                    selected: selected,
+                    label: [
+                      DateFormat('yyyy年MM月dd日').format(date),
+                      if (hasSessions) '训练 ${parts.join('、')}',
+                    ].join('，'),
+                    child: Material(
+                      color: selected
+                          ? colors.accent.withValues(alpha: 0.2)
+                          : hasSessions
+                          ? dayColor.withValues(alpha: 0.1)
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(10),
+                      child: InkWell(
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: selected
-                              ? colors.accent
-                              : hasSessions
-                              ? dayColor.withValues(alpha: 0.55)
-                              : colors.cardBorder.withValues(alpha: 0.45),
-                          width: selected ? 1.5 : 1,
-                        ),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            '${date.day}',
-                            style: AppTypography.tabularNumbers(
-                              AppTypography.caption.copyWith(
-                                color: inMonth
-                                    ? colors.textPrimary
-                                    : colors.textSecondary.withValues(
-                                        alpha: 0.4,
-                                      ),
-                                fontWeight: hasSessions || selected
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                              ),
+                        onTap: () => onTapDay(day, inMonth),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: selected
+                                  ? colors.accent
+                                  : hasSessions
+                                  ? dayColor.withValues(alpha: 0.55)
+                                  : colors.cardBorder.withValues(alpha: 0.45),
+                              width: selected ? 1.5 : 1,
                             ),
                           ),
-                          if (hasSessions) ...[
-                            const SizedBox(height: 2),
-                            Container(
-                              width: 6,
-                              height: 6,
-                              decoration: BoxDecoration(
-                                color: dayColor,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            if (parts.isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 2,
-                                ),
-                                child: Text(
-                                  parts.first,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppTypography.label.copyWith(
-                                    fontSize: 9,
-                                    color: dayColor,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                '${date.day}',
+                                style: AppTypography.tabularNumbers(
+                                  AppTypography.caption.copyWith(
+                                    color: inMonth
+                                        ? colors.textPrimary
+                                        : colors.textSecondary.withValues(
+                                            alpha: 0.4,
+                                          ),
+                                    fontWeight: hasSessions || selected
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
                                   ),
                                 ),
                               ),
-                          ],
-                        ],
+                              if (hasSessions) ...[
+                                const SizedBox(height: 2),
+                                Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    color: dayColor,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                if (parts.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 2,
+                                    ),
+                                    child: Text(
+                                      parts.first,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTypography.label.copyWith(
+                                        fontSize: 9,
+                                        color: dayColor,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ],
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ],
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -892,470 +993,6 @@ class _BadgePill extends StatelessWidget {
         style: AppTypography.tabularNumbers(
           AppTypography.label.copyWith(color: color),
         ),
-      ),
-    );
-  }
-}
-
-class _SessionDetailSheet extends StatefulWidget {
-  const _SessionDetailSheet({
-    required this.session,
-    required this.exercisesById,
-    required this.weightUnit,
-    required this.onSave,
-    required this.onDelete,
-    this.onResumePaused,
-    this.onPinAsRoutine,
-  });
-
-  final WorkoutSession session;
-  final Map<String, ExerciseTemplate> exercisesById;
-  final WeightUnit weightUnit;
-  final Future<void> Function(WorkoutSession updated) onSave;
-  final Future<void> Function() onDelete;
-  final VoidCallback? onResumePaused;
-  final Future<void> Function()? onPinAsRoutine;
-
-  @override
-  State<_SessionDetailSheet> createState() => _SessionDetailSheetState();
-}
-
-class _SessionDetailSheetState extends State<_SessionDetailSheet> {
-  static const List<SetType> _setTypeOrder = <SetType>[
-    SetType.working,
-    SetType.warmup,
-    SetType.drop,
-    SetType.failure,
-  ];
-
-  late TextEditingController _notesController;
-  late List<_EditableSet> _sets;
-  int? _sleepQuality;
-  int? _energyLevel;
-  String? _errorText;
-  bool _saving = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _sleepQuality = widget.session.sleepQuality;
-    _energyLevel = widget.session.energyLevel;
-    _notesController = TextEditingController(text: widget.session.notes ?? '');
-    _sets = [
-      for (final set in widget.session.sets)
-        _EditableSet(set: set, unit: widget.weightUnit),
-    ];
-  }
-
-  @override
-  void dispose() {
-    _notesController.dispose();
-    for (final entry in _sets) {
-      entry.dispose();
-    }
-    super.dispose();
-  }
-
-  Future<void> _saveChanges() async {
-    if (_saving) return;
-    final parsedSets = <ExerciseSet>[];
-    for (var i = 0; i < _sets.length; i++) {
-      final draft = _sets[i];
-      final reps = int.tryParse(draft.reps.text.trim()) ?? 0;
-      final enteredWeight = double.tryParse(draft.weight.text.trim()) ?? -1;
-      if (reps <= 0 || !enteredWeight.isFinite || enteredWeight < 0) {
-        setState(() => _errorText = '请填写有效的次数和重量。');
-        return;
-      }
-      parsedSets.add(
-        draft.source.copyWith(
-          setIndex: i,
-          reps: reps,
-          weight: displayWeightToKg(enteredWeight, widget.weightUnit),
-          unit: widget.weightUnit,
-          completed: draft.completed,
-          setType: draft.setType,
-        ),
-      );
-    }
-
-    setState(() {
-      _saving = true;
-      _errorText = null;
-    });
-    try {
-      final trimmedNotes = _notesController.text.trim();
-      final updated = widget.session.copyWith(
-        sets: parsedSets,
-        sleepQuality: _sleepQuality,
-        energyLevel: _energyLevel,
-        notes: trimmedNotes.isEmpty ? null : trimmedNotes,
-      );
-      await widget.onSave(updated);
-      if (mounted) {
-        Navigator.of(context).pop();
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _saving = false);
-      }
-    }
-  }
-
-  Future<void> _confirmDelete() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('删除此次训练记录？'),
-        content: const Text('删除后无法恢复该次训练的动作组数与统计数据。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    await widget.onDelete();
-    if (mounted) {
-      Navigator.of(context).pop();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = AppColors.of(context);
-    final maxHeight = MediaQuery.sizeOf(context).height * 0.86;
-    final titleDate = DateFormat(
-      'yyyy年MM月dd日 · HH:mm',
-    ).format(widget.session.startedAt.toLocal());
-
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: maxHeight),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 4, 12, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('训练详情与编辑', style: AppTypography.sectionTitle),
-                      const SizedBox(height: 2),
-                      Text(
-                        titleDate,
-                        style: AppTypography.caption.copyWith(
-                          color: colors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (widget.onPinAsRoutine != null)
-                  IconButton(
-                    tooltip: '保存为分化计划',
-                    onPressed: () => widget.onPinAsRoutine!.call(),
-                    icon: const Icon(Icons.push_pin_outlined),
-                  ),
-                IconButton(
-                  tooltip: '删除记录',
-                  onPressed: _confirmDelete,
-                  icon: Icon(
-                    Icons.delete_outline_rounded,
-                    color: colors.recoveryHigh,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Flexible(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(18, 4, 18, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (widget.onResumePaused != null) ...[
-                    FilledButton.icon(
-                      onPressed: widget.onResumePaused,
-                      icon: const Icon(Icons.play_arrow_rounded),
-                      label: const Text('继续训练'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: colors.accent,
-                        foregroundColor: Colors.white,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  Text('睡眠质量', style: AppTypography.bodyStrong),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (var score = 1; score <= 5; score++)
-                        ChoiceChip(
-                          key: ValueKey('detail-sleep-$score'),
-                          label: Text('$score'),
-                          selected: _sleepQuality == score,
-                          onSelected: (_) => setState(
-                            () => _sleepQuality = _sleepQuality == score
-                                ? null
-                                : score,
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Text('精力状态', style: AppTypography.bodyStrong),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (var score = 1; score <= 5; score++)
-                        ChoiceChip(
-                          key: ValueKey('detail-energy-$score'),
-                          label: Text('$score'),
-                          selected: _energyLevel == score,
-                          onSelected: (_) => setState(
-                            () => _energyLevel = _energyLevel == score
-                                ? null
-                                : score,
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _notesController,
-                    maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: '训练备注',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Text('动作组明细', style: AppTypography.bodyStrong),
-                  const SizedBox(height: 8),
-                  if (_sets.isEmpty)
-                    Text(
-                      '该训练暂无动作组记录。',
-                      style: AppTypography.caption.copyWith(
-                        color: colors.textSecondary,
-                      ),
-                    )
-                  else
-                    for (var i = 0; i < _sets.length; i++) ...[
-                      _EditableSetRow(
-                        index: i,
-                        draft: _sets[i],
-                        exerciseName: localizedExerciseName(
-                          widget
-                                  .exercisesById[_sets[i].source.exerciseId]
-                                  ?.name ??
-                              _sets[i].source.exerciseId,
-                        ),
-                        weightUnit: widget.weightUnit,
-                        canDelete: _sets.length > 1,
-                        onCycleType: () {
-                          final idx = _setTypeOrder.indexOf(_sets[i].setType);
-                          setState(() {
-                            _sets[i].setType =
-                                _setTypeOrder[(idx + 1) % _setTypeOrder.length];
-                          });
-                        },
-                        onToggleCompleted: (val) {
-                          setState(() => _sets[i].completed = val);
-                        },
-                        onDelete: () {
-                          setState(() {
-                            final removed = _sets.removeAt(i);
-                            removed.dispose();
-                          });
-                        },
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                  const SizedBox(height: 8),
-                  if (_errorText != null) ...[
-                    Text(
-                      _errorText!,
-                      style: AppTypography.caption.copyWith(
-                        color: colors.recoveryHigh,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => Navigator.of(context).pop(),
-                          child: const Text('取消'),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: FilledButton(
-                          onPressed: _saving ? null : _saveChanges,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: colors.accent,
-                            foregroundColor: Colors.white,
-                          ),
-                          child: const Text('保存修改'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _EditableSet {
-  _EditableSet({required ExerciseSet set, required WeightUnit unit})
-    : source = set,
-      completed = set.completed,
-      setType = set.setType,
-      weight = TextEditingController(
-        text: kgToDisplayWeight(set.weight, unit).toStringAsFixed(1),
-      ),
-      reps = TextEditingController(text: '${set.reps}');
-
-  final ExerciseSet source;
-  final TextEditingController weight;
-  final TextEditingController reps;
-  bool completed;
-  SetType setType;
-
-  void dispose() {
-    weight.dispose();
-    reps.dispose();
-  }
-}
-
-class _EditableSetRow extends StatelessWidget {
-  const _EditableSetRow({
-    required this.index,
-    required this.draft,
-    required this.exerciseName,
-    required this.weightUnit,
-    required this.canDelete,
-    required this.onCycleType,
-    required this.onToggleCompleted,
-    required this.onDelete,
-  });
-
-  final int index;
-  final _EditableSet draft;
-  final String exerciseName;
-  final WeightUnit weightUnit;
-  final bool canDelete;
-  final VoidCallback onCycleType;
-  final ValueChanged<bool> onToggleCompleted;
-  final VoidCallback onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = AppColors.of(context);
-    final code = switch (draft.setType) {
-      SetType.warmup => 'W',
-      SetType.working => 'N',
-      SetType.drop => 'D',
-      SetType.failure => 'F',
-    };
-
-    return GlassCard(
-      padding: const EdgeInsets.all(10),
-      borderRadius: BorderRadius.circular(16),
-      child: Material(
-        type: MaterialType.transparency,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-          Row(
-            children: [
-              InkWell(
-                onTap: onCycleType,
-                borderRadius: BorderRadius.circular(8),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.accent.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    code,
-                    style: AppTypography.label.copyWith(color: colors.accent),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '${index + 1}. $exerciseName',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.bodyStrong,
-                ),
-              ),
-              Checkbox(
-                value: draft.completed,
-                onChanged: (value) => onToggleCompleted(value ?? false),
-              ),
-              if (canDelete)
-                IconButton(
-                  tooltip: '删除这一组',
-                  onPressed: onDelete,
-                  icon: const Icon(Icons.remove_circle_outline_rounded),
-                ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: draft.weight,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: InputDecoration(
-                    labelText: '重量 (${weightUnit.name})',
-                    isDense: true,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextField(
-                  controller: draft.reps,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: '次数',
-                    isDense: true,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
       ),
     );
   }
@@ -1541,4 +1178,410 @@ Color _dayHighlightColor(
     }
   }
   return colors.accent;
+}
+
+class _DayWorkoutsSheet extends StatelessWidget {
+  const _DayWorkoutsSheet({
+    required this.day,
+    required this.sessions,
+    required this.exercisesById,
+    required this.weightUnit,
+    required this.onEditSession,
+    required this.onResumeSession,
+    required this.onPinAsRoutine,
+    required this.onDeleteSession,
+  });
+
+  final DateTime day;
+  final List<WorkoutSession> sessions;
+  final Map<String, ExerciseTemplate> exercisesById;
+  final WeightUnit weightUnit;
+  final ValueChanged<WorkoutSession> onEditSession;
+  final ValueChanged<WorkoutSession> onResumeSession;
+  final Future<void> Function(WorkoutSession session) onPinAsRoutine;
+  final Future<void> Function(WorkoutSession session) onDeleteSession;
+
+  static const List<String> _weekdaysZh = <String>[
+    '周一',
+    '周二',
+    '周三',
+    '周四',
+    '周五',
+    '周六',
+    '周日',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final weekday = _weekdaysZh[(day.weekday - 1).clamp(0, 6)];
+    final totalVolume = sessions.fold<double>(
+      0,
+      (sum, session) => sum + session.totalVolume,
+    );
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 6, 12, 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${DateFormat('yyyy年M月d日').format(day)} · $weekday',
+                        style: AppTypography.sectionTitle,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        sessions.isEmpty
+                            ? '当天无训练记录'
+                            : '${sessions.length} 次训练 · 总容量 ${formatVolumeLabel(totalVolume, weightUnit)}',
+                        style: AppTypography.tabularNumbers(
+                          AppTypography.caption.copyWith(
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: '关闭',
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: Icon(Icons.close_rounded, color: colors.textSecondary),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          if (sessions.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 32, 24, 36),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.event_note_outlined,
+                    size: 36,
+                    color: colors.textSecondary,
+                  ),
+                  const SizedBox(height: 10),
+                  Text('当天暂无训练记录', style: AppTypography.cardTitle),
+                  const SizedBox(height: 4),
+                  Text(
+                    '完成训练或选择其他有标记的日期即可查看动作详情。',
+                    style: AppTypography.caption.copyWith(
+                      color: colors.textSecondary,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
+            )
+          else
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                itemCount: sessions.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 14),
+                itemBuilder: (context, index) {
+                  final session = sessions[index];
+                  return _DaySessionSection(
+                    session: session,
+                    exercisesById: exercisesById,
+                    weightUnit: weightUnit,
+                    colors: colors,
+                    onEdit: () => onEditSession(session),
+                    onResume: (session.isPaused || session.isInProgress)
+                        ? () => onResumeSession(session)
+                        : null,
+                    onPin: session.isCompleted
+                        ? () => onPinAsRoutine(session)
+                        : null,
+                    onDelete: () => onDeleteSession(session),
+                  );
+                },
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DaySessionSection extends StatelessWidget {
+  const _DaySessionSection({
+    required this.session,
+    required this.exercisesById,
+    required this.weightUnit,
+    required this.colors,
+    required this.onEdit,
+    required this.onDelete,
+    this.onResume,
+    this.onPin,
+  });
+
+  final WorkoutSession session;
+  final Map<String, ExerciseTemplate> exercisesById;
+  final WeightUnit weightUnit;
+  final AppColors colors;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+  final VoidCallback? onResume;
+  final VoidCallback? onPin;
+
+  List<String> _orderedExerciseIds() {
+    final ordered = <String>[];
+    final seen = <String>{};
+    for (final id in session.exerciseOrder) {
+      if (id.trim().isNotEmpty && seen.add(id)) {
+        ordered.add(id);
+      }
+    }
+    for (final set in session.sets) {
+      if (set.exerciseId.trim().isNotEmpty && seen.add(set.exerciseId)) {
+        ordered.add(set.exerciseId);
+      }
+    }
+    return ordered;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final setsByExercise = <String, List<ExerciseSet>>{};
+    for (final set in session.sets) {
+      setsByExercise.putIfAbsent(set.exerciseId, () => []).add(set);
+    }
+    final orderedIds = _orderedExerciseIds();
+    final timeLabel = DateFormat('HH:mm').format(session.startedAt.toLocal());
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            _BadgePill(label: timeLabel, color: colors.textSecondary),
+            _BadgePill(
+              label: formatVolumeLabel(session.totalVolume, weightUnit),
+              color: colors.accent,
+            ),
+            if (session.sleepQuality != null)
+              _BadgePill(
+                label: '睡 ${session.sleepQuality}',
+                color: colors.recoveryLow,
+              ),
+            if (session.energyLevel != null)
+              _BadgePill(
+                label: '精 ${session.energyLevel}',
+                color: colors.accent,
+              ),
+          ],
+        ),
+        if (session.notes != null && session.notes!.trim().isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(
+            session.notes!.trim(),
+            style: AppTypography.caption.copyWith(color: colors.textSecondary),
+          ),
+        ],
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (onResume != null)
+              FilledButton.icon(
+                onPressed: onResume,
+                icon: const Icon(Icons.play_arrow_rounded, size: 17),
+                label: const Text('继续训练'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: colors.accent,
+                  foregroundColor: Colors.white,
+                ),
+              ),
+            FilledButton.tonalIcon(
+              onPressed: onEdit,
+              icon: const Icon(Icons.edit_outlined, size: 16),
+              label: const Text('修改训练'),
+            ),
+            if (onPin != null)
+              IconButton(
+                tooltip: '保存为分化计划',
+                onPressed: onPin,
+                icon: const Icon(Icons.push_pin_outlined),
+              ),
+            IconButton(
+              tooltip: '删除记录',
+              onPressed: onDelete,
+              icon: Icon(
+                Icons.delete_outline_rounded,
+                color: colors.recoveryHigh,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        for (var i = 0; i < orderedIds.length; i++) ...[
+          if (i > 0) const SizedBox(height: 8),
+          _DayExerciseSummaryCard(
+            exerciseId: orderedIds[i],
+            template: exercisesById[orderedIds[i]],
+            sets: List<ExerciseSet>.of(
+              setsByExercise[orderedIds[i]] ?? const <ExerciseSet>[],
+            )..sort((a, b) => a.setIndex.compareTo(b.setIndex)),
+            weightUnit: weightUnit,
+            colors: colors,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _DayExerciseSummaryCard extends StatelessWidget {
+  const _DayExerciseSummaryCard({
+    required this.exerciseId,
+    required this.template,
+    required this.sets,
+    required this.weightUnit,
+    required this.colors,
+  });
+
+  final String exerciseId;
+  final ExerciseTemplate? template;
+  final List<ExerciseSet> sets;
+  final WeightUnit weightUnit;
+  final AppColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    final activeSets = sets.where((set) => set.completed).toList();
+    final displaySets = activeSets.isNotEmpty ? activeSets : sets;
+    final volume = displaySets.fold<double>(0, (sum, s) => sum + s.volume);
+    final maxWeight = displaySets.fold<double>(
+      0,
+      (best, s) => s.effectiveWeight > best ? s.effectiveWeight : best,
+    );
+    final usesPerSide = displaySets.any((s) => s.isPerSideWeight);
+    final title = template != null
+        ? localizedExerciseName(template!.name)
+        : exerciseId;
+    final subtitle = template == null
+        ? ''
+        : [
+            localizedEquipment(template!.equipment),
+            localizedMuscleNames(template!.targetMuscleIds),
+          ].where((part) => part.isNotEmpty).join(' · ');
+
+    return GlassCard(
+      borderRadius: BorderRadius.circular(18),
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              if (template != null)
+                ExerciseMediaStage(
+                  exercise: template!,
+                  animate: false,
+                  size: 44,
+                )
+              else
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: colors.accent.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    Icons.fitness_center_rounded,
+                    size: 20,
+                    color: colors.accent,
+                  ),
+                ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.bodyStrong,
+                    ),
+                    if (subtitle.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.caption.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              _BadgePill(
+                label: '${displaySets.length} 组',
+                color: colors.textSecondary,
+              ),
+              _BadgePill(
+                label: '最高 ${formatWeightLabel(maxWeight, weightUnit)}',
+                color: colors.accent,
+              ),
+              _BadgePill(
+                label: '容量 ${formatVolumeLabel(volume, weightUnit)}',
+                color: colors.recoveryLow,
+              ),
+              if (usesPerSide)
+                _BadgePill(label: '单边 ×2', color: colors.recoveryMid),
+            ],
+          ),
+          if (displaySets.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              displaySets
+                  .map((s) {
+                    final display = kgToDisplayWeight(s.weight, weightUnit);
+                    final weightText = (display - display.roundToDouble()).abs() < 0.05
+                        ? display.round().toString()
+                        : display.toStringAsFixed(1);
+                    return '$weightText${s.isPerSideWeight ? '(单边)' : ''}×${s.reps}';
+                  })
+                  .join('  ·  '),
+              style: AppTypography.tabularNumbers(
+                AppTypography.caption.copyWith(color: colors.textSecondary),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }

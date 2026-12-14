@@ -36,6 +36,19 @@ const _curatedExerciseNameZh = <String, String>{
   'sit-up': '仰卧起坐',
   'walking lunge': '行走弓步',
   'jump rope': '跳绳',
+  'cable straight arm pulldown': '绳索直臂下压',
+  'cable straight arm pulldown (with rope)': '绳索直臂下压（绳把）',
+  'cable pushdown (with rope attachment)': '绳索下压（绳把）',
+  'cable lateral pulldown with v-bar': '三角把手窄握高位下拉',
+  'cable one arm bent over row': '单臂绳索俯身划船',
+  'cable seated one arm alternate row': '坐姿单臂绳索划船',
+  'cable rear delt row (with rope)': '绳索后束划船（面拉）',
+  'kneeling push-up (male)': '跪姿俯卧撑',
+  'weighted front raise': '杠铃片前平举',
+  'band close-grip pulldown': '弹力带窄握高位下拉',
+  'band one arm standing low row': '弹力带单臂划船',
+  'front plank with twist': '平板支撑',
+  'bodyweight incline side plank': '侧平板支撑',
 };
 
 Map<String, String>? _exerciseNameCache;

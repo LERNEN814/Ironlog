@@ -8,6 +8,7 @@ import '../../../../core/theme/app_typography.dart';
 import '../../../../core/ui/glass/glass_card.dart';
 import '../../../../core/ui/glass/glass_sheet.dart';
 import '../../../exercises/data/exercise_catalog.dart';
+import '../../../exercises/domain/exercise_search.dart';
 import '../../../exercises/presentation/exercise_localization.dart';
 import '../../../exercises/presentation/exercise_media_stage.dart';
 import '../../application/exercise_ranking.dart';
@@ -96,8 +97,7 @@ class _ExerciseSwapSheetState extends State<ExerciseSwapSheet> {
   }
 
   List<ExerciseTemplate> get _candidates {
-    final query = _search.trim().toLowerCase();
-    final filtered = widget.availableExercises.where((exercise) {
+    final preFiltered = widget.availableExercises.where((exercise) {
       if (exercise.id == widget.currentExercise.id ||
           widget.excludedIds.contains(exercise.id)) {
         return false;
@@ -107,23 +107,15 @@ class _ExerciseSwapSheetState extends State<ExerciseSwapSheet> {
           !_matchesPrimaryMuscle(exercise, _primaryMuscle!)) {
         return false;
       }
-      if (query.isEmpty) return true;
-      final searchable = [
-        localizedExerciseSearchText(exercise.name),
-        exercise.name.toLowerCase(),
-        localizedEquipment(exercise.equipment),
-        exercise.equipment?.toLowerCase() ?? '',
-        localizedMuscleNames(exercise.targetMuscleIds),
-        exercise.targetMuscleIds.join(' '),
-      ].join(' ').toLowerCase();
-      return searchable.contains(query);
+      return true;
     });
 
-    return rankExercisesForSelection(
-      exercises: filtered,
+    final ranked = rankExercisesForSelection(
+      exercises: preFiltered,
       pinnedIds: widget.pinnedIds,
       stats: widget.usageStats,
     );
+    return searchExercises(candidates: ranked, query: _search);
   }
 
   @override

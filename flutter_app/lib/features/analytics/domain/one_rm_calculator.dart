@@ -146,7 +146,7 @@ class OneRmCalculator {
               set.exerciseId == exerciseId &&
               set.completed &&
               set.setType != SetType.warmup &&
-              set.weight > 0 &&
+              set.effectiveWeight > 0 &&
               set.reps > 0,
         )
         .toList(growable: false);
@@ -161,7 +161,7 @@ class OneRmCalculator {
       final r1 = (set.reps + rirExplicit)
           .clamp(1.0, _maxEffectiveReps)
           .toDouble();
-      final singleComposite = _weightedCompositeKg(set.weight, r1);
+      final singleComposite = _weightedCompositeKg(set.effectiveWeight, r1);
       if (!hasAnchor || singleComposite > anchor.singleCompositeKg) {
         anchor = _AnchorCandidate(
           set: set,
@@ -173,14 +173,15 @@ class OneRmCalculator {
       }
     }
 
-    final wTop = anchor.set.weight;
+    final wTop = anchor.set.effectiveWeight;
     final rTop = anchor.set.reps;
     final minQualifyingWeight = 0.90 * wTop;
     final minQualifyingReps = math.max(1, (0.75 * rTop).floor());
 
     var qualifyingSetCount = 0;
     for (final set in eligible) {
-      if (set.weight >= minQualifyingWeight && set.reps >= minQualifyingReps) {
+      if (set.effectiveWeight >= minQualifyingWeight &&
+          set.reps >= minQualifyingReps) {
         qualifyingSetCount++;
       }
     }

@@ -14,7 +14,9 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/ui/glass/glass_card.dart';
 import '../../core/ui/motion/entrance.dart';
+import '../../core/ui/motion/spring_page_route.dart';
 import '../heatmap/presentation/gymmane/heat_palette.dart';
+import 'about_author_page.dart';
 import 'backup_actions.dart';
 
 /// Application settings screen for theme mode, weight unit, Bluetooth-first
@@ -618,12 +620,59 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Material(
+                        type: MaterialType.transparency,
+                        child: ListTile(
+                          key: const Key('settings-about-author-tile'),
+                          contentPadding: EdgeInsets.zero,
+                          leading: ClipOval(
+                            child: Image.asset(
+                              'assets/branding/author_avatar.jpg',
+                              width: 44,
+                              height: 44,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => CircleAvatar(
+                                radius: 22,
+                                backgroundColor: colors.accent.withValues(
+                                  alpha: 0.16,
+                                ),
+                                child: Icon(
+                                  Icons.person_rounded,
+                                  color: colors.accent,
+                                ),
+                              ),
+                            ),
+                          ),
+                          title: Text('关于作者', style: AppTypography.cardTitle),
+                          subtitle: Text(
+                            'LERNEN814 · 查看开发者简介与开源信息',
+                            style: AppTypography.caption.copyWith(
+                              color: colors.textSecondary,
+                            ),
+                          ),
+                          trailing: Icon(
+                            Icons.chevron_right_rounded,
+                            color: colors.textSecondary,
+                          ),
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            Navigator.of(context).push<void>(
+                              SpringPageRoute<void>(
+                                builder: (_) => const AboutAuthorPage(),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      const Divider(height: 1),
+                      const SizedBox(height: 10),
                       Row(
                         children: [
                           Text('IronLog', style: AppTypography.cardTitle),
                           const Spacer(),
                           Text(
-                            'v2.0.0',
+                            'v2.1.0',
                             style: AppTypography.tabularNumbers(
                               AppTypography.caption.copyWith(
                                 color: colors.textSecondary,

@@ -24,6 +24,7 @@ import 'package:ironlog/features/exercises/presentation/exercise_explorer_page.d
 import 'package:ironlog/features/heatmap/domain/muscle_region.dart';
 import 'package:ironlog/features/heatmap/presentation/widgets/muscle_heatmap.dart';
 import 'package:ironlog/features/home/home_page.dart';
+import 'package:ironlog/features/settings/about_author_page.dart';
 import 'package:ironlog/features/shell/app_shell_page.dart';
 import 'package:ironlog/features/workout/application/rest_timer_controller.dart';
 import 'package:ironlog/features/workout/presentation/active_workout_page.dart';
@@ -654,6 +655,42 @@ void main() {
       expect(find.byType(InputChip), findsOneWidget);
       expect(find.text('杠铃卧推'), findsOneWidget);
       expect(find.text('杠铃深蹲'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'HomePage top-left IronLog title navigates to AboutAuthorPage',
+    (tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 3.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final repositories = FitnessRepositories.inMemory();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            fitnessRepositoriesProvider.overrideWithValue(repositories),
+            exerciseDatasetProvider.overrideWith((ref) async => const []),
+            restAudioBridgeProvider.overrideWithValue(
+              const _NoopRestAudioBridge(),
+            ),
+          ],
+          child: FitnessRecordApp(
+            home: Scaffold(
+              body: HomePage(onExploreMuscle: (_) {}),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('home-about-author-button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AboutAuthorPage), findsOneWidget);
+      expect(find.text('LERNEN814'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

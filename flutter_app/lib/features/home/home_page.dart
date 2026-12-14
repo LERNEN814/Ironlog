@@ -20,11 +20,13 @@ import '../../core/ui/glass/glass_sheet.dart';
 import '../../core/ui/glass/iron_glass_surface.dart';
 import '../../core/ui/motion/entrance.dart';
 import '../../core/ui/motion/rolling_text.dart';
+import '../../core/ui/motion/spring_page_route.dart';
 import '../exercises/data/exercise_dataset_loader.dart';
 import '../exercises/presentation/exercise_localization.dart';
 import '../heatmap/application/muscle_load_aggregator.dart';
 import '../heatmap/domain/muscle_region.dart';
 import '../heatmap/presentation/widgets/muscle_heatmap.dart';
+import '../settings/about_author_page.dart';
 import '../workout/application/rest_timer_controller.dart';
 import 'widgets/quick_start_strip.dart';
 import 'widgets/recent_summary_cards.dart';
@@ -156,6 +158,14 @@ class _HomePageState extends ConsumerState<HomePage> {
                     _TopBar(
                       weekWorkoutCount: weekSessions.length,
                       colors: colors,
+                      onOpenAboutAuthor: () {
+                        HapticFeedback.selectionClick();
+                        Navigator.of(context).push<void>(
+                          SpringPageRoute<void>(
+                            builder: (_) => const AboutAuthorPage(),
+                          ),
+                        );
+                      },
                       onOpenSettings: () {
                         if (widget.onOpenSettings != null) {
                           widget.onOpenSettings!();
@@ -347,11 +357,13 @@ class _TopBar extends StatelessWidget {
   const _TopBar({
     required this.weekWorkoutCount,
     required this.colors,
+    required this.onOpenAboutAuthor,
     required this.onOpenSettings,
   });
 
   final int weekWorkoutCount;
   final AppColors colors;
+  final VoidCallback onOpenAboutAuthor;
   final VoidCallback onOpenSettings;
 
   @override
@@ -368,7 +380,22 @@ class _TopBar extends StatelessWidget {
             spacing: 10,
             runSpacing: 6,
             children: [
-              Text('IronLog', style: AppTypography.pageTitle),
+              Semantics(
+                button: true,
+                label: '关于作者',
+                child: InkWell(
+                  key: const Key('home-about-author-button'),
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: onOpenAboutAuthor,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 2,
+                      vertical: 2,
+                    ),
+                    child: Text('IronLog', style: AppTypography.pageTitle),
+                  ),
+                ),
+              ),
               IronGlassSurface(
                 tier: IronGlassTier.floating,
                 borderRadius: BorderRadius.circular(20),

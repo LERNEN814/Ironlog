@@ -1072,4 +1072,191 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'ActiveWorkoutPage propagates weight/reps, supports swipe duplicate/delete, per-side toggle, add-exercise sync, and editOnly mode',
+    (tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 3.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final repositories = FitnessRepositories.inMemory();
+      final dbPress = ExerciseTemplate(
+        id: 'db-incline',
+        name: '哑铃上斜卧推',
+        bodyPart: 'chest',
+        equipment: 'dumbbell',
+        targetMuscleIds: const ['pectorals'],
+        createdAt: DateTime.utc(2026, 12, 1),
+        updatedAt: DateTime.utc(2026, 12, 1),
+      );
+      final barbellBench = ExerciseTemplate(
+        id: 'bb-bench',
+        name: '杠铃卧推',
+        bodyPart: 'chest',
+        equipment: 'barbell',
+        targetMuscleIds: const ['pectorals'],
+        createdAt: DateTime.utc(2026, 12, 1),
+        updatedAt: DateTime.utc(2026, 12, 1),
+      );
+      await repositories.exerciseTemplates.save(dbPress);
+      await repositories.exerciseTemplates.save(barbellBench);
+
+      late ProviderContainer container;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            fitnessRepositoriesProvider.overrideWithValue(repositories),
+            exerciseDatasetProvider.overrideWith(
+              (ref) async => [dbPress, barbellBench],
+            ),
+            restAudioBridgeProvider.overrideWithValue(
+              const _NoopRestAudioBridge(),
+            ),
+          ],
+          child: FitnessRecordApp(
+            home: Builder(
+              builder: (context) {
+                container = ProviderScope.containerOf(context);
+                return ActiveWorkoutPage(
+                  exercises: [
+                    WorkoutRoutineExercise(
+                      exerciseSnapshot: dbPress,
+                      defaultSets: 2,
+                      defaultReps: 10,
+                      defaultWeight: 20,
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Set 1 weight edit propagates to uncompleted Set 2
+      final set1Card = find.byType(SetRowCard).first;
+      final set1WeightField = find.descendant(
+        of: set1Card,
+        matching: find.byType(TextField).first,
+      );
+      await tester.enterText(set1WeightField, '25');
+      await tester.pumpAndSettle();
+
+      var sessions = await repositories.workoutSessions.list();
+      expect(sessions.single.sets, hasLength(2));
+      expect(sessions.single.sets[0].weight, closeTo(25.0, 0.01));
+      expect(sessions.single.sets[1].weight, closeTo(25.0, 0.01));
+
+      // 2. Per-side toggle chip works for dumbbell exercise and doubles volume
+      expect(find.text('合并重量'), findsOneWidget);
+      await tester.tap(find.text('合并重量'));
+      await tester.pumpAndSettle();
+      expect(find.text('单边重量 ×2'), findsOneWidget);
+      expect(find.text('单边 kg'), findsNWidgets(2));
+      sessions = await repositories.workoutSessions.list();
+      expect(sessions.single.sets.every((s) => s.isPerSideWeight), isTrue);
+      expect(sessions.single.sets.first.effectiveWeight, closeTo(50.0, 0.01));
+
+      // 3. Right swipe duplicates set -> 3 sets
+      await tester.fling(
+        find.byType(SetRowCard).first,
+        const Offset(600, 0),
+        1200,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(SetRowCard), findsNWidgets(3));
+
+      // 4. Left swipe deletes set -> back to 2 sets
+      await tester.fling(
+        find.byType(SetRowCard).first,
+        const Offset(-600, 0),
+        1200,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(SetRowCard), findsNWidgets(2));
+
+      // 5. Adding exercise after last exercise updates PageView & barbell hides per-side toggle
+      await tester.tap(find.byKey(const Key('workout-add-exercise-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('杠铃卧推'));
+      await tester.pumpAndSettle();
+      expect(find.text('合并重量'), findsNothing);
+      expect(find.text('单边重量 ×2'), findsNothing);
+
+      // 6. editOnly mode does not start timer and preserves timestamps
+      final editedSession = WorkoutSession(
+        id: 'history-edit-session',
+        startedAt: DateTime.utc(2026, 12, 10, 9),
+        endedAt: DateTime.utc(2026, 12, 10, 10),
+        status: 'completed',
+        exerciseOrder: ['bb-bench'],
+        sets: const [
+          ExerciseSet(
+            id: 'hes-1',
+            exerciseId: 'bb-bench',
+            setIndex: 0,
+            reps: 8,
+            weight: 80,
+            completed: true,
+          ),
+        ],
+      );
+      await repositories.workoutSessions.save(editedSession);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            fitnessRepositoriesProvider.overrideWithValue(repositories),
+            exerciseDatasetProvider.overrideWith((ref) async => [barbellBench]),
+            restAudioBridgeProvider.overrideWithValue(
+              const _NoopRestAudioBridge(),
+            ),
+          ],
+          child: FitnessRecordApp(
+            home: ActiveWorkoutPage(
+              exercises: [
+                WorkoutRoutineExercise(
+                  exerciseSnapshot: barbellBench,
+                  defaultSets: 1,
+                  defaultReps: 8,
+                  defaultWeight: 80,
+                ),
+              ],
+              existingSession: editedSession,
+              editOnly: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(RestTimerCapsule), findsNothing);
+      expect(find.text('保存修改'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('set-check-hes-1')));
+      await tester.pump();
+      expect(container.read(restTimerProvider).isRunning, isFalse);
+
+      await tester.tap(find.byKey(const ValueKey('set-check-hes-1')));
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(SetRowCard).first,
+          matching: find.byType(TextField).first,
+        ),
+        '90',
+      );
+      await tester.tap(find.text('保存修改'));
+      await tester.pumpAndSettle();
+
+      final savedEdit = await repositories.workoutSessions.getById(
+        'history-edit-session',
+      );
+      expect(savedEdit!.startedAt, editedSession.startedAt);
+      expect(savedEdit.endedAt, editedSession.endedAt);
+      expect(savedEdit.sets.single.weight, closeTo(90.0, 0.01));
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

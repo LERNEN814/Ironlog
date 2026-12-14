@@ -13,9 +13,10 @@ Map<String, double> personalRecordsByExercise(
   final records = <String, double>{};
   for (final session in sessions) {
     for (final set in session.sets) {
-      if (!set.completed || set.reps <= 0 || set.weight < 0) continue;
+      final weight = set.effectiveWeight;
+      if (!set.completed || set.reps <= 0 || weight < 0) continue;
       final previous = records[set.exerciseId] ?? 0;
-      if (set.weight > previous) records[set.exerciseId] = set.weight;
+      if (weight > previous) records[set.exerciseId] = weight;
     }
   }
   return records;
@@ -30,9 +31,10 @@ Set<String> detectNewWeightPrs({
   final priorRecords = personalRecordsByExercise(priorSessions);
   final newPrs = <String>{};
   for (final set in session.sets) {
-    if (!set.completed || set.reps <= 0 || set.weight <= 0) continue;
+    final weight = set.effectiveWeight;
+    if (!set.completed || set.reps <= 0 || weight <= 0) continue;
     final previous = priorRecords[set.exerciseId] ?? 0.0;
-    if (set.weight > previous) {
+    if (weight > previous) {
       newPrs.add(set.exerciseId);
     }
   }
@@ -49,7 +51,7 @@ Map<String, SessionOneRmEstimate> detectNewOneRmPrs({
     for (final set in session.sets)
       if (set.completed &&
           set.setType != SetType.warmup &&
-          set.weight > 0 &&
+          set.effectiveWeight > 0 &&
           set.reps > 0)
         set.exerciseId,
   };

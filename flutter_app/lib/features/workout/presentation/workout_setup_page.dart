@@ -14,6 +14,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/ui/glass/glass_card.dart';
 import '../../exercises/data/exercise_catalog.dart';
+import '../../exercises/domain/exercise_search.dart';
 import '../../exercises/presentation/exercise_detail_sheet.dart';
 import '../../exercises/presentation/exercise_localization.dart';
 import '../../exercises/presentation/exercise_media_stage.dart';
@@ -159,29 +160,16 @@ class _WorkoutSetupPageState extends ConsumerState<WorkoutSetupPage> {
   }
 
   List<ExerciseTemplate> _filterExercises(Iterable<ExerciseTemplate> source) {
-    final query = _search.trim().toLowerCase();
-    return source
-        .where((exercise) {
-          final part = exercise.bodyPart?.trim().toLowerCase();
-          if (_bodyPart != null && part != _bodyPart) return false;
-          if (!_matchesEquipment(exercise.equipment, _equipmentFilter)) {
-            return false;
-          }
-          if (!_matchesMuscle(exercise, _muscleFilter)) return false;
-          if (query.isEmpty) return true;
-          final searchable = [
-            localizedExerciseSearchText(exercise.name),
-            exercise.name.toLowerCase(),
-            if (part != null) localizedBodyPartName(part),
-            ?part,
-            localizedEquipment(exercise.equipment),
-            exercise.equipment?.toLowerCase() ?? '',
-            localizedMuscleNames(exercise.targetMuscleIds),
-            exercise.targetMuscleIds.join(' '),
-          ].join(' ').toLowerCase();
-          return searchable.contains(query);
-        })
-        .toList(growable: false);
+    final preFiltered = source.where((exercise) {
+      final part = exercise.bodyPart?.trim().toLowerCase();
+      if (_bodyPart != null && part != _bodyPart) return false;
+      if (!_matchesEquipment(exercise.equipment, _equipmentFilter)) {
+        return false;
+      }
+      if (!_matchesMuscle(exercise, _muscleFilter)) return false;
+      return true;
+    });
+    return searchExercises(candidates: preFiltered, query: _search);
   }
 
   void _toggleExercise(ExerciseTemplate exercise, WeightUnit unit) {

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/models/exercise_template.dart';
+import '../../../core/models/workout_session.dart';
 import '../../../core/providers/repository_providers.dart';
 import '../../../core/providers/settings_providers.dart';
 import '../../../core/settings/app_settings.dart';
@@ -13,8 +14,10 @@ import '../../../core/theme/app_typography.dart';
 import '../../../core/ui/glass/glass_card.dart';
 import '../../heatmap/domain/muscle_region.dart';
 import '../../heatmap/presentation/widgets/muscle_heatmap.dart';
+import '../../workout/application/exercise_ranking.dart';
 import '../data/exercise_catalog.dart';
 import '../data/exercise_dataset_loader.dart';
+import '../domain/exercise_search.dart';
 import 'exercise_detail_sheet.dart';
 import 'exercise_localization.dart';
 import 'exercise_media_stage.dart';
@@ -134,6 +137,9 @@ class _ExerciseExplorerPageState extends ConsumerState<ExerciseExplorerPage> {
     final saved =
         ref.watch(exerciseTemplatesProvider).valueOrNull ??
         const <ExerciseTemplate>[];
+    final sessions =
+        ref.watch(workoutSessionsProvider).valueOrNull ??
+        const <WorkoutSession>[];
     final settings =
         ref.watch(appSettingsProvider).valueOrNull ?? AppSettings.defaults;
 
@@ -151,6 +157,7 @@ class _ExerciseExplorerPageState extends ConsumerState<ExerciseExplorerPage> {
             dataset: dataset,
             saved: saved,
             pinnedIds: settings.pinnedExerciseIds.toSet(),
+            usageStats: computeExerciseUsageStats(sessions),
           ),
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (_, _) => Center(
@@ -176,20 +183,18 @@ class _ExerciseExplorerPageState extends ConsumerState<ExerciseExplorerPage> {
     required List<ExerciseTemplate> dataset,
     required List<ExerciseTemplate> saved,
     required Set<String> pinnedIds,
+    required Map<String, ExerciseUsageStats> usageStats,
   }) {
     final colors = AppColors.of(context);
     final byId = <String, ExerciseTemplate>{
       for (final exercise in dataset) exercise.id: exercise,
       for (final exercise in saved) exercise.id: exercise,
     };
-    final exercises = byId.values.toList()
-      ..sort((a, b) {
-        final aPinned = pinnedIds.contains(a.id);
-        final bPinned = pinnedIds.contains(b.id);
-        if (aPinned != bPinned) return aPinned ? -1 : 1;
-        return localizedExerciseName(a.name)
-            .compareTo(localizedExerciseName(b.name));
-      });
+    final exercises = rankExercisesForSelection(
+      exercises: byId.values,
+      pinnedIds: pinnedIds,
+      stats: usageStats,
+    );
 
     final bodyParts =
         exercises
@@ -200,9 +205,9 @@ class _ExerciseExplorerPageState extends ConsumerState<ExerciseExplorerPage> {
             .toList()
           ..sort();
     final selectedBodyPart = bodyParts.contains(_bodyPart) ? _bodyPart : null;
-    final query = _query.trim().toLowerCase();
+    final query = _query.trim();
 
-    final filtered = exercises
+    final structurallyFiltered = exercises
         .where((exercise) {
           final part = exercise.bodyPart?.trim().toLowerCase();
           if (selectedBodyPart != null && part != selectedBodyPart) {
@@ -214,22 +219,12 @@ class _ExerciseExplorerPageState extends ConsumerState<ExerciseExplorerPage> {
           if (!_matchesMuscle(exercise, _muscleFilter)) {
             return false;
           }
-          if (query.isEmpty) {
-            return true;
-          }
-          final searchText = [
-            localizedExerciseSearchText(exercise.name),
-            exercise.name.toLowerCase(),
-            if (part != null) localizedBodyPartName(part),
-            ?part,
-            localizedEquipment(exercise.equipment),
-            exercise.equipment?.toLowerCase() ?? '',
-            localizedMuscleNames(exercise.targetMuscleIds),
-            exercise.targetMuscleIds.join(' '),
-          ].join(' ').toLowerCase();
-          return searchText.contains(query);
-        })
-        .toList(growable: false);
+          return true;
+        });
+    final filtered = searchExercises(
+      candidates: structurallyFiltered,
+      query: query,
+    );
 
     return Column(
       children: [

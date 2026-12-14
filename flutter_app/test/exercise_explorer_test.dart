@@ -319,4 +319,68 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'ExerciseExplorerPage puts pinned and frequently used exercises first and finds 绳索直臂下压',
+    (tester) async {
+      final repositories = FitnessRepositories.inMemory();
+      final exUnused = ExerciseTemplate(
+        id: 'ex-unused',
+        name: 'aaa unused press',
+        bodyPart: 'chest',
+        equipment: 'barbell',
+        targetMuscleIds: const ['pectorals'],
+        createdAt: DateTime.utc(2026, 12, 1),
+        updatedAt: DateTime.utc(2026, 12, 1),
+      );
+      final exFrequent = ExerciseTemplate(
+        id: 'exercise-dataset:0238',
+        name: 'cable straight arm pulldown',
+        bodyPart: 'back',
+        equipment: 'cable',
+        targetMuscleIds: const ['lats'],
+        createdAt: DateTime.utc(2026, 12, 1),
+        updatedAt: DateTime.utc(2026, 12, 1),
+      );
+      await repositories.workoutSessions.save(
+        WorkoutSession(
+          id: 'freq-s1',
+          startedAt: DateTime.utc(2026, 12, 10, 9),
+          endedAt: DateTime.utc(2026, 12, 10, 10),
+          status: 'completed',
+          sets: const [
+            ExerciseSet(
+              id: 'freq-set-1',
+              exerciseId: 'exercise-dataset:0238',
+              setIndex: 0,
+              reps: 12,
+              weight: 33,
+              completed: true,
+            ),
+          ],
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            fitnessRepositoriesProvider.overrideWithValue(repositories),
+            exerciseDatasetProvider.overrideWith(
+              (ref) async => [exUnused, exFrequent],
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: const ExerciseExplorerPage(showAppBar: false),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final pulldownPos = tester.getTopLeft(find.text('绳索直臂下压'));
+      final unusedPos = tester.getTopLeft(find.text('aaa unused press'));
+      expect(pulldownPos.dy, lessThan(unusedPos.dy));
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

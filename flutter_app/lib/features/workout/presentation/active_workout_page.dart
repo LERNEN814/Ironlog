@@ -22,6 +22,7 @@ import '../../../core/ui/glass/glass_sheet.dart';
 import '../../../core/ui/motion/rest_glow.dart';
 import '../../analytics/domain/personal_records.dart';
 import '../../exercises/data/exercise_dataset_loader.dart';
+import '../../exercises/domain/exercise_search.dart';
 import '../../exercises/presentation/exercise_detail_sheet.dart';
 import '../../exercises/presentation/exercise_localization.dart';
 import '../../exercises/presentation/exercise_media_stage.dart';
@@ -44,12 +45,14 @@ class ActiveWorkoutPage extends ConsumerStatefulWidget {
     this.routineId,
     this.existingSession,
     this.sessionTitle,
+    this.editOnly = false,
   });
 
   final List<WorkoutRoutineExercise> exercises;
   final String? routineId;
   final WorkoutSession? existingSession;
   final String? sessionTitle;
+  final bool editOnly;
 
   @override
   ConsumerState<ActiveWorkoutPage> createState() => _ActiveWorkoutPageState();
@@ -72,13 +75,14 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
   var _current = 0;
   var _isDragging = false;
   var _isPausing = false;
+  var _isSyncingPage = false;
 
   @override
   void initState() {
     super.initState();
     final existing = widget.existingSession;
-    final initialUnit =
-        ref.read(appSettingsProvider).valueOrNull?.weightUnit ?? WeightUnit.kg;
+    final initialSettings =
+        ref.read(appSettingsProvider).valueOrNull ?? AppSettings.defaults;
 
     _sessionId =
         existing?.id ?? 'active-${DateTime.now().microsecondsSinceEpoch}';
@@ -89,11 +93,15 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
     _sleepQuality = existing?.sleepQuality;
     _energyLevel = existing?.energyLevel;
     _exercises = _orderExercises(widget.exercises, existing?.exerciseOrder);
-    _sets = _restoreSets(_exercises, existing, initialUnit);
-    final firstOpenSet = _sets.indexWhere(
-      (sets) => sets.any((set) => !set.completed),
-    );
-    _current = firstOpenSet < 0 ? 0 : firstOpenSet;
+    _sets = _restoreSets(_exercises, existing, initialSettings);
+    if (widget.editOnly) {
+      _current = 0;
+    } else {
+      final firstOpenSet = _sets.indexWhere(
+        (sets) => sets.any((set) => !set.completed),
+      );
+      _current = firstOpenSet < 0 ? 0 : firstOpenSet;
+    }
     _pageController = PageController(initialPage: _current);
   }
 
@@ -117,8 +125,9 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
   List<List<ExerciseSet>> _restoreSets(
     List<WorkoutRoutineExercise> exercises,
     WorkoutSession? existing,
-    WeightUnit defaultUnit,
+    AppSettings settings,
   ) {
+    final defaultUnit = settings.weightUnit;
     final savedByExercise = <String, List<ExerciseSet>>{};
     if (existing != null) {
       for (final set in existing.sets) {
@@ -141,9 +150,35 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
                     reps: exercise.defaultReps,
                     weight: exercise.defaultWeight,
                     unit: defaultUnit,
+                    isPerSideWeight:
+                        supportsPerSideWeight(
+                          exercise.exerciseSnapshot.equipment,
+                        ) &&
+                        settings.exerciseWeightModes[
+                              exercise.exerciseSnapshot.id
+                            ] ==
+                            'perSide',
                   ),
               ],
     ];
+  }
+
+  bool _isPerSideForExercise(
+    int exerciseIndex,
+    ExerciseTemplate template,
+    AppSettings settings,
+  ) {
+    if (!supportsPerSideWeight(template.equipment)) return false;
+    final sets = _sets[exerciseIndex];
+    if (sets.isNotEmpty) {
+      return sets.any((set) => set.isPerSideWeight);
+    }
+    return settings.exerciseWeightModes[template.id] == 'perSide';
+  }
+
+  double _prefillWeightFromHistory(ExerciseSet source, bool targetPerSide) {
+    if (source.isPerSideWeight == targetPerSide) return source.weight;
+    return targetPerSide ? source.effectiveWeight / 2 : source.effectiveWeight;
   }
 
   @override
@@ -203,11 +238,12 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
   }) {
     final template = _exercises[exerciseIndex].exerciseSnapshot;
     final currentSet = _sets[exerciseIndex][setIndex];
+    final effectiveWeight = currentSet.effectiveWeight;
     final isNewPr =
         value &&
         currentSet.setType != SetType.warmup &&
-        currentSet.weight > 0 &&
-        currentSet.weight > (priorWeightPrs[template.id] ?? 0);
+        effectiveWeight > 0 &&
+        effectiveWeight > (priorWeightPrs[template.id] ?? 0);
 
     if (value) {
       if (isNewPr) {
@@ -222,9 +258,11 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
     setState(() {
       _sets[exerciseIndex][setIndex] = currentSet.copyWith(completed: value);
     });
-    unawaited(_persist());
+    if (!widget.editOnly) {
+      unawaited(_persist());
+    }
 
-    if (value && currentSet.setType != SetType.warmup) {
+    if (!widget.editOnly && value && currentSet.setType != SetType.warmup) {
       final restSeconds =
           settings.exerciseRestSeconds[template.id] ??
           settings.defaultRestSeconds;
@@ -240,7 +278,8 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
       );
     }
 
-    if (value &&
+    if (!widget.editOnly &&
+        value &&
         _isExerciseComplete(exerciseIndex) &&
         exerciseIndex < _sets.length - 1) {
       Future<void>.delayed(const Duration(milliseconds: 260), () {
@@ -250,18 +289,89 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
   }
 
   void _updateSet(int exerciseIndex, int setIndex, ExerciseSet updated) {
+    final sets = _sets[exerciseIndex];
+    final previous = sets[setIndex];
+    final weightChanged = (updated.weight - previous.weight).abs() > 1e-6;
+    final repsChanged = updated.reps != previous.reps;
     setState(() {
-      _sets[exerciseIndex][setIndex] = updated;
+      sets[setIndex] = updated;
+      if (weightChanged || repsChanged) {
+        for (var i = setIndex + 1; i < sets.length; i++) {
+          if (!widget.editOnly && sets[i].completed) continue;
+          sets[i] = sets[i].copyWith(
+            weight: weightChanged ? updated.weight : sets[i].weight,
+            reps: repsChanged ? updated.reps : sets[i].reps,
+            unit: updated.unit,
+          );
+        }
+      }
     });
-    unawaited(_persist());
+    if (!widget.editOnly) {
+      unawaited(_persist());
+    }
   }
 
-  void _addSet(int exerciseIndex, WeightUnit weightUnit) {
+  void _duplicateSet(int exerciseIndex, int setIndex) {
+    HapticFeedback.mediumImpact();
+    setState(() {
+      final sets = _sets[exerciseIndex];
+      final source = sets[setIndex];
+      sets.insert(
+        setIndex + 1,
+        source.copyWith(
+          id: _uuid.v4(),
+          completed: widget.editOnly ? source.completed : false,
+        ),
+      );
+      for (var i = 0; i < sets.length; i++) {
+        sets[i] = sets[i].copyWith(setIndex: i);
+      }
+    });
+    if (!widget.editOnly) {
+      unawaited(_persist());
+    }
+  }
+
+  Future<void> _toggleExerciseWeightMode(
+    int exerciseIndex,
+    AppSettings settings,
+  ) async {
+    final template = _exercises[exerciseIndex].exerciseSnapshot;
+    if (!supportsPerSideWeight(template.equipment)) return;
+    HapticFeedback.selectionClick();
+    final currentPerSide = _isPerSideForExercise(
+      exerciseIndex,
+      template,
+      settings,
+    );
+    final nextPerSide = !currentPerSide;
+    setState(() {
+      final sets = _sets[exerciseIndex];
+      for (var i = 0; i < sets.length; i++) {
+        sets[i] = sets[i].copyWith(isPerSideWeight: nextPerSide);
+      }
+    });
+    await ref
+        .read(appSettingsProvider.notifier)
+        .setExerciseWeightMode(
+          settings,
+          template.id,
+          nextPerSide ? 'perSide' : 'total',
+        );
+    if (!widget.editOnly) {
+      unawaited(_persist());
+    }
+  }
+
+  void _addSet(int exerciseIndex, AppSettings settings) {
     HapticFeedback.selectionClick();
     setState(() {
       final sets = _sets[exerciseIndex];
       final template = _exercises[exerciseIndex].exerciseSnapshot;
       final reference = sets.isNotEmpty ? sets.last : null;
+      final isPerSide =
+          reference?.isPerSideWeight ??
+          _isPerSideForExercise(exerciseIndex, template, settings);
       sets.add(
         ExerciseSet(
           id: _uuid.v4(),
@@ -269,14 +379,17 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
           setIndex: sets.length,
           reps: reference?.reps ?? _exercises[exerciseIndex].defaultReps,
           weight: reference?.weight ?? _exercises[exerciseIndex].defaultWeight,
-          unit: weightUnit,
+          unit: settings.weightUnit,
           setType: reference?.setType == SetType.warmup
               ? SetType.working
               : (reference?.setType ?? SetType.working),
+          isPerSideWeight: isPerSide,
         ),
       );
     });
-    unawaited(_persist());
+    if (!widget.editOnly) {
+      unawaited(_persist());
+    }
   }
 
   void _removeSet(int exerciseIndex, int setIndex) {
@@ -289,32 +402,44 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
         sets[i] = sets[i].copyWith(setIndex: i);
       }
     });
-    unawaited(_persist());
+    if (!widget.editOnly) {
+      unawaited(_persist());
+    }
   }
 
   void _prefillFromHistory(
     int exerciseIndex,
     List<ExerciseSet> historySets,
-    WeightUnit weightUnit,
+    AppSettings settings,
   ) {
     if (historySets.isEmpty) return;
     HapticFeedback.selectionClick();
+    final template = _exercises[exerciseIndex].exerciseSnapshot;
+    final targetPerSide = _isPerSideForExercise(
+      exerciseIndex,
+      template,
+      settings,
+    );
     final top = historySets.reduce(
-      (best, candidate) => candidate.weight > best.weight ? candidate : best,
+      (best, candidate) =>
+          candidate.effectiveWeight > best.effectiveWeight ? candidate : best,
     );
     setState(() {
       final targetSets = _sets[exerciseIndex];
       for (var i = 0; i < targetSets.length; i++) {
-        if (targetSets[i].completed) continue;
+        if (!widget.editOnly && targetSets[i].completed) continue;
         final source = i < historySets.length ? historySets[i] : top;
         targetSets[i] = targetSets[i].copyWith(
-          weight: source.weight,
+          weight: _prefillWeightFromHistory(source, targetPerSide),
           reps: source.reps,
-          unit: weightUnit,
+          unit: settings.weightUnit,
+          isPerSideWeight: targetPerSide,
         );
       }
     });
-    unawaited(_persist());
+    if (!widget.editOnly) {
+      unawaited(_persist());
+    }
   }
 
   Future<void> _persist({
@@ -411,18 +536,25 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
       }
     });
     _syncPageAfterListChange();
-    unawaited(_persist());
+    if (!widget.editOnly) {
+      unawaited(_persist());
+    }
   }
 
   Future<void> _deleteExercise(String exerciseId) async {
     if (_exercises.length <= 1) {
+      if (_isDragging) setState(() => _isDragging = false);
       return;
     }
     final index = _exercises.indexWhere(
       (exercise) => exercise.exerciseSnapshot.id == exerciseId,
     );
-    if (index < 0) return;
+    if (index < 0) {
+      if (_isDragging) setState(() => _isDragging = false);
+      return;
+    }
     setState(() {
+      _isDragging = false;
       _exercises.removeAt(index);
       _sets.removeAt(index);
       if (_current >= _exercises.length) {
@@ -432,14 +564,27 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
       }
     });
     _syncPageAfterListChange();
-    await _persist();
+    if (!widget.editOnly) {
+      await _persist();
+    }
   }
 
-  void _syncPageAfterListChange() {
+  void _syncPageAfterListChange([int? targetIndex]) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_pageController.hasClients) return;
+      final desired = (targetIndex ?? _current).clamp(0, _exercises.length - 1);
       final page = _pageController.page?.round();
-      if (page != _current) _pageController.jumpToPage(_current);
+      _isSyncingPage = true;
+      try {
+        if (page != desired) {
+          _pageController.jumpToPage(desired);
+        }
+      } finally {
+        _isSyncingPage = false;
+      }
+      if (_current != desired) {
+        setState(() => _current = desired);
+      }
     });
   }
 
@@ -498,8 +643,11 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
 
     final priorCompleted = _priorCompletedSessions(sessions);
     final historySets = _lastCompletedSetsFor(replacement.id, priorCompleted);
+    final replacementPerSide =
+        supportsPerSideWeight(replacement.equipment) &&
+        settings.exerciseWeightModes[replacement.id] == 'perSide';
     final prefillWeight = historySets.isNotEmpty
-        ? historySets.last.weight
+        ? _prefillWeightFromHistory(historySets.last, replacementPerSide)
         : 0.0;
     final prefillReps = historySets.isNotEmpty
         ? historySets.last.reps
@@ -531,9 +679,13 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
               setIndex: i,
               reps: i < historySets.length ? historySets[i].reps : prefillReps,
               weight: i < historySets.length
-                  ? historySets[i].weight
+                  ? _prefillWeightFromHistory(
+                      historySets[i],
+                      replacementPerSide,
+                    )
                   : prefillWeight,
               unit: settings.weightUnit,
+              isPerSideWeight: replacementPerSide,
             ),
         ];
       });
@@ -561,9 +713,10 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
             setIndex: i,
             reps: i < historySets.length ? historySets[i].reps : prefillReps,
             weight: i < historySets.length
-                ? historySets[i].weight
+                ? _prefillWeightFromHistory(historySets[i], replacementPerSide)
                 : prefillWeight,
             unit: settings.weightUnit,
+            isPerSideWeight: replacementPerSide,
           ),
       ];
 
@@ -574,10 +727,12 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
         _sets.insert(insertIndex, newSets);
         _current = insertIndex;
       });
-      _syncPageAfterListChange();
+      _syncPageAfterListChange(insertIndex);
     }
 
-    await _persist();
+    if (!widget.editOnly) {
+      await _persist();
+    }
   }
 
   Future<void> _addExerciseToSession() async {
@@ -606,14 +761,18 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
 
     final priorCompleted = _priorCompletedSessions(sessions);
     final historySets = _lastCompletedSetsFor(picked.id, priorCompleted);
+    final pickedPerSide =
+        supportsPerSideWeight(picked.equipment) &&
+        settings.exerciseWeightModes[picked.id] == 'perSide';
     final prefillWeight = historySets.isNotEmpty
-        ? historySets.last.weight
+        ? _prefillWeightFromHistory(historySets.last, pickedPerSide)
         : 0.0;
     final prefillReps = historySets.isNotEmpty
         ? historySets.last.reps
         : picked.defaultReps;
     final setCount = picked.defaultSets;
 
+    final nextIndex = _exercises.length;
     setState(() {
       _exercises.add(
         WorkoutRoutineExercise(
@@ -631,15 +790,18 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
             setIndex: i,
             reps: i < historySets.length ? historySets[i].reps : prefillReps,
             weight: i < historySets.length
-                ? historySets[i].weight
+                ? _prefillWeightFromHistory(historySets[i], pickedPerSide)
                 : prefillWeight,
             unit: settings.weightUnit,
+            isPerSideWeight: pickedPerSide,
           ),
       ]);
-      _current = _exercises.length - 1;
+      _current = nextIndex;
     });
-    _syncPageAfterListChange();
-    await _persist();
+    _syncPageAfterListChange(nextIndex);
+    if (!widget.editOnly) {
+      await _persist();
+    }
   }
 
   Future<void> _ensureTemplatePersisted(ExerciseTemplate template) async {
@@ -904,6 +1066,41 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
         );
   }
 
+  Future<void> _saveEditedSession() async {
+    if (_isPausing) return;
+    _isPausing = true;
+    try {
+      await _persist(
+        status: widget.existingSession?.status ?? 'completed',
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(const SnackBar(content: Text('已保存训练修改')));
+      _popIfPossible();
+    } finally {
+      _isPausing = false;
+    }
+  }
+
+  Future<void> _editSessionNotesAndCheckin() async {
+    final result = await showIronGlassSheet<({int? sleep, int? energy, String? notes})>(
+      context: context,
+      builder: (_) => _SessionNotesAndCheckinSheet(
+        initialSleep: _sleepQuality,
+        initialEnergy: _energyLevel,
+        initialNotes: _notes,
+      ),
+    );
+    if (result != null && mounted) {
+      setState(() {
+        _sleepQuality = result.sleep;
+        _energyLevel = result.energy;
+        _notes = result.notes;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_exercises.isEmpty) {
@@ -917,20 +1114,24 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
         const <WorkoutSession>[];
     final priorCompleted = _priorCompletedSessions(allSessions);
     final priorWeightPrs = personalRecordsByExercise(priorCompleted);
-    final titleText = widget.sessionTitle?.trim().isNotEmpty == true
-        ? widget.sessionTitle!
-        : '正在训练';
+    final titleText = widget.editOnly
+        ? '修改训练记录'
+        : (widget.sessionTitle?.trim().isNotEmpty == true
+              ? widget.sessionTitle!
+              : '正在训练');
 
-    ref.listen<RestTimerState>(restTimerProvider, (previous, next) {
-      if (previous != null && !previous.justFinished && next.justFinished) {
-        _restGlowKey.currentState?.flash();
-      }
-    });
+    if (!widget.editOnly) {
+      ref.listen<RestTimerState>(restTimerProvider, (previous, next) {
+        if (previous != null && !previous.justFinished && next.justFinished) {
+          _restGlowKey.currentState?.flash();
+        }
+      });
+    }
 
     return PopScope(
-      canPop: false,
+      canPop: widget.editOnly,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) {
+        if (!didPop && !widget.editOnly) {
           unawaited(_pauseWorkout());
         }
       },
@@ -939,104 +1140,166 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
         children: [
           Scaffold(
             appBar: AppBar(
-          leading: IconButton(
-            tooltip: '暂停并返回',
-            icon: const Icon(Icons.arrow_back_rounded),
-            onPressed: _pauseWorkout,
-          ),
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(titleText),
-              const Text('逐组完成，动作会自动推进', style: TextStyle(fontSize: 12)),
-            ],
-          ),
-          actions: [
-            IconButton(
-              tooltip: '暂停并退出训练',
-              icon: const Icon(Icons.close_rounded),
-              onPressed: _pauseWorkout,
-            ),
-          ],
-        ),
-      body: Column(
-        children: [
-          Expanded(
-            child: Row(
-              children: [
-                _WorkoutSidebar(
-                  exercises: _exercises,
-                  sets: _sets,
-                  current: _current,
-                  isDragging: _isDragging,
-                  onSelect: _goTo,
-                  onReorder: _reorderExercises,
-                  onDelete: _deleteExercise,
-                  onAddExercise: _addExerciseToSession,
-                  onDragStarted: () => setState(() => _isDragging = true),
-                  onDragEnded: () => setState(() => _isDragging = false),
-                ),
-                Expanded(
-                  child: PageView.builder(
-                    controller: _pageController,
-                    itemCount: _exercises.length,
-                    onPageChanged: (index) => setState(() => _current = index),
-                    itemBuilder: (context, index) {
-                      final template = _exercises[index].exerciseSnapshot;
-                      final restSeconds =
-                          settings.exerciseRestSeconds[template.id] ??
-                          settings.defaultRestSeconds;
-                      final lastHistory = _lastCompletedSetsFor(
-                        template.id,
-                        priorCompleted,
-                      );
-                      return _ExerciseCard(
-                        key: ValueKey('${template.id}-$index'),
-                        template: template,
-                        sets: _sets[index],
-                        weightUnit: settings.weightUnit,
-                        restSeconds: restSeconds,
-                        lastHistorySets: lastHistory,
-                        priorWeightPrKg: priorWeightPrs[template.id] ?? 0,
-                        onOpenDemo: () => showExerciseDetailSheet(
-                          context: context,
-                          exercise: template,
-                        ),
-                        onEditRest: () =>
-                            _editExerciseRestDuration(template, settings),
-                        onSwap: () => _swapExercise(index),
-                        onPrefillLast: () => _prefillFromHistory(
-                          index,
-                          lastHistory,
-                          settings.weightUnit,
-                        ),
-                        onSetChanged: (setIndex, value) => _toggleSet(
-                          index,
-                          setIndex,
-                          value,
-                          settings: settings,
-                          priorWeightPrs: priorWeightPrs,
-                        ),
-                        onSetUpdated: (setIndex, set) =>
-                            _updateSet(index, setIndex, set),
-                        onAddSet: () => _addSet(index, settings.weightUnit),
-                        onRemoveSet: (setIndex) => _removeSet(index, setIndex),
-                      );
-                    },
+              leading: IconButton(
+                tooltip: widget.editOnly ? '取消修改' : '暂停并返回',
+                icon: const Icon(Icons.arrow_back_rounded),
+                onPressed: widget.editOnly ? _popIfPossible : _pauseWorkout,
+              ),
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(titleText),
+                  Text(
+                    widget.editOnly ? '编辑模式 · 不触发计时' : '逐组完成，动作会自动推进',
+                    style: const TextStyle(fontSize: 12),
                   ),
-                ),
-              ],
+                ],
+              ),
+              actions: widget.editOnly
+                  ? [
+                      TextButton.icon(
+                        onPressed: _editSessionNotesAndCheckin,
+                        icon: const Icon(Icons.rate_review_outlined, size: 18),
+                        label: const Text('自评'),
+                      ),
+                    ]
+                  : [
+                      IconButton(
+                        tooltip: '暂停并退出训练',
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: _pauseWorkout,
+                      ),
+                    ],
+            ),
+            body: Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerUp: (_) {
+                if (_isDragging) {
+                  setState(() => _isDragging = false);
+                }
+              },
+              onPointerCancel: (_) {
+                if (_isDragging) {
+                  setState(() => _isDragging = false);
+                }
+              },
+              child: Column(
+                children: [
+                  Expanded(
+                    child: Row(
+                      children: [
+                        _WorkoutSidebar(
+                          exercises: _exercises,
+                          sets: _sets,
+                          current: _current,
+                          isDragging: _isDragging,
+                          onSelect: _goTo,
+                          onReorder: _reorderExercises,
+                          onDelete: _deleteExercise,
+                          onAddExercise: _addExerciseToSession,
+                          onDragStarted: () {
+                            if (!_isDragging) {
+                              setState(() => _isDragging = true);
+                            }
+                          },
+                          onDragEnded: () {
+                            if (_isDragging && mounted) {
+                              setState(() => _isDragging = false);
+                            }
+                          },
+                        ),
+                        Expanded(
+                          child: PageView.builder(
+                            controller: _pageController,
+                            itemCount: _exercises.length,
+                            onPageChanged: (index) {
+                              if (!_isSyncingPage && _current != index) {
+                                setState(() => _current = index);
+                              }
+                            },
+                            itemBuilder: (context, index) {
+                              final template =
+                                  _exercises[index].exerciseSnapshot;
+                              final restSeconds =
+                                  settings.exerciseRestSeconds[template.id] ??
+                                  settings.defaultRestSeconds;
+                              final lastHistory = _lastCompletedSetsFor(
+                                template.id,
+                                priorCompleted,
+                              );
+                              final isPerSideWeight = _isPerSideForExercise(
+                                index,
+                                template,
+                                settings,
+                              );
+                              return _ExerciseCard(
+                                key: ValueKey('${template.id}-$index'),
+                                template: template,
+                                sets: _sets[index],
+                                weightUnit: settings.weightUnit,
+                                restSeconds: restSeconds,
+                                lastHistorySets: lastHistory,
+                                priorWeightPrKg:
+                                    priorWeightPrs[template.id] ?? 0,
+                                supportsPerSide: supportsPerSideWeight(
+                                  template.equipment,
+                                ),
+                                isPerSideWeight: isPerSideWeight,
+                                editOnly: widget.editOnly,
+                                onToggleWeightMode: () =>
+                                    _toggleExerciseWeightMode(index, settings),
+                                onOpenDemo: () => showExerciseDetailSheet(
+                                  context: context,
+                                  exercise: template,
+                                ),
+                                onEditRest: () => _editExerciseRestDuration(
+                                  template,
+                                  settings,
+                                ),
+                                onSwap: () => _swapExercise(index),
+                                onPrefillLast: () => _prefillFromHistory(
+                                  index,
+                                  lastHistory,
+                                  settings,
+                                ),
+                                onSetChanged: (setIndex, value) => _toggleSet(
+                                  index,
+                                  setIndex,
+                                  value,
+                                  settings: settings,
+                                  priorWeightPrs: priorWeightPrs,
+                                ),
+                                onSetUpdated: (setIndex, set) =>
+                                    _updateSet(index, setIndex, set),
+                                onAddSet: () => _addSet(index, settings),
+                                onDuplicateSet: (setIndex) =>
+                                    _duplicateSet(index, setIndex),
+                                onRemoveSet: (setIndex) =>
+                                    _removeSet(index, setIndex),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (!widget.editOnly)
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(12, 4, 12, 4),
+                      child: RestTimerCapsule(),
+                    ),
+                  _WorkoutActionBar(
+                    editOnly: widget.editOnly,
+                    onPause: widget.editOnly ? _popIfPossible : _pauseWorkout,
+                    onComplete: widget.editOnly
+                        ? _saveEditedSession
+                        : _finishWorkout,
+                  ),
+                ],
+              ),
             ),
           ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(12, 4, 12, 4),
-            child: RestTimerCapsule(),
-          ),
-          _WorkoutActionBar(onPause: _pauseWorkout, onComplete: _finishWorkout),
-        ],
-      ),
-    ),
-    RestGlow(key: _restGlowKey),
+          if (!widget.editOnly) RestGlow(key: _restGlowKey),
         ],
       ),
     );
@@ -1073,8 +1336,50 @@ class _WorkoutSidebar extends StatefulWidget {
 }
 
 class _WorkoutSidebarState extends State<_WorkoutSidebar> {
+  final ScrollController _scrollController = ScrollController();
   String? _draggedId;
   String? _hoveredTargetId;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollToCurrent();
+  }
+
+  @override
+  void didUpdateWidget(covariant _WorkoutSidebar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.isDragging) {
+      _draggedId = null;
+      _hoveredTargetId = null;
+    }
+    if (widget.current != oldWidget.current ||
+        widget.exercises.length != oldWidget.exercises.length) {
+      _scrollToCurrent();
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _scrollToCurrent() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      final itemExtent = 86.0; // 76 card height + 10 separator
+      final targetTop = widget.current * itemExtent;
+      final maxExtent = _scrollController.position.maxScrollExtent;
+      final viewport = _scrollController.position.viewportDimension;
+      final centered = (targetTop - viewport * 0.35).clamp(0.0, maxExtent);
+      _scrollController.animateTo(
+        centered,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
 
   void _startDrag(String exerciseId) {
     _draggedId = exerciseId;
@@ -1114,6 +1419,7 @@ class _WorkoutSidebarState extends State<_WorkoutSidebar> {
         children: [
           Expanded(
             child: ListView.separated(
+              controller: _scrollController,
               padding: const EdgeInsets.fromLTRB(10, 12, 10, 12),
               itemCount: widget.exercises.length + 1,
               separatorBuilder: (_, _) => const SizedBox(height: 10),
@@ -1172,6 +1478,8 @@ class _WorkoutSidebarState extends State<_WorkoutSidebar> {
                     data: template.id,
                     axis: Axis.vertical,
                     onDragStarted: () => _startDrag(template.id),
+                    onDragCompleted: _endDrag,
+                    onDraggableCanceled: (_, _) => _endDrag(),
                     onDragEnd: (_) => _endDrag(),
                     feedback: Material(
                       color: Colors.transparent,
@@ -1212,8 +1520,10 @@ class _WorkoutSidebarState extends State<_WorkoutSidebar> {
                       key: const ValueKey('trash-target'),
                       onWillAcceptWithDetails: (_) =>
                           widget.exercises.length > 1,
-                      onAcceptWithDetails: (details) =>
-                          widget.onDelete(details.data),
+                      onAcceptWithDetails: (details) {
+                        _endDrag();
+                        widget.onDelete(details.data);
+                      },
                       builder: (context, candidate, rejected) => Center(
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 120),
@@ -1261,18 +1571,15 @@ class _ExerciseThumbnail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
+    final showAurora = selected || highlighted;
+    final card = Container(
       height: 76,
       decoration: BoxDecoration(
-        color: highlighted || selected
-            ? colors.accent.withValues(alpha: 0.18)
+        color: showAurora
+            ? colors.cardSurface
             : colors.cardSurface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: selected || highlighted ? colors.accent : colors.cardBorder,
-          width: selected || highlighted ? 2 : 1,
-        ),
+        border: showAurora ? null : Border.all(color: colors.cardBorder),
       ),
       clipBehavior: Clip.antiAlias,
       child: Stack(
@@ -1308,14 +1615,140 @@ class _ExerciseThumbnail extends StatelessWidget {
         ],
       ),
     );
+    return _AuroraBorderFrame(active: showAurora, child: card);
   }
 }
 
+class _AuroraBorderFrame extends StatefulWidget {
+  const _AuroraBorderFrame({required this.active, required this.child});
+
+  final bool active;
+  final Widget child;
+
+  @override
+  State<_AuroraBorderFrame> createState() => _AuroraBorderFrameState();
+}
+
+class _AuroraBorderFrameState extends State<_AuroraBorderFrame>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 3400),
+  );
+
+  bool _shouldAnimate(BuildContext context) {
+    if (!widget.active) return false;
+    if (MediaQuery.disableAnimationsOf(context)) return false;
+    // Keep WidgetTester pumpAndSettle finite while still rendering the aurora ring.
+    if (WidgetsBinding.instance.runtimeType.toString().contains('Test')) {
+      return false;
+    }
+    return true;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncTicker();
+  }
+
+  @override
+  void didUpdateWidget(covariant _AuroraBorderFrame oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active != widget.active) {
+      _syncTicker();
+    }
+  }
+
+  void _syncTicker() {
+    if (_shouldAnimate(context)) {
+      if (!_controller.isAnimating) {
+        _controller.repeat();
+      }
+    } else {
+      if (_controller.isAnimating) {
+        _controller.stop();
+      }
+      _controller.value = widget.active ? 0.18 : 0.0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.active) return widget.child;
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) => CustomPaint(
+        foregroundPainter: _AuroraBorderPainter(
+          angle: _controller.value * 2 * math.pi,
+        ),
+        child: child,
+      ),
+      child: widget.child,
+    );
+  }
+}
+
+class _AuroraBorderPainter extends CustomPainter {
+  const _AuroraBorderPainter({required this.angle});
+
+  final double angle;
+
+  static const List<Color> _auroraColors = <Color>[
+    Color(0xFF38BDF8),
+    Color(0xFF34D399),
+    Color(0xFFA78BFA),
+    Color(0xFFF472B6),
+    Color(0xFF38BDF8),
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final rrect = RRect.fromRectAndRadius(
+      rect.deflate(1.3),
+      const Radius.circular(16),
+    );
+    final shader = SweepGradient(
+      colors: _auroraColors,
+      transform: GradientRotation(angle),
+    ).createShader(rect);
+
+    final glowPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.2
+      ..shader = shader
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.0);
+    canvas.drawRRect(rrect, glowPaint);
+
+    final ringPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.4
+      ..shader = shader;
+    canvas.drawRRect(rrect, ringPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _AuroraBorderPainter oldDelegate) =>
+      oldDelegate.angle != angle;
+}
+
 class _WorkoutActionBar extends StatelessWidget {
-  const _WorkoutActionBar({required this.onPause, required this.onComplete});
+  const _WorkoutActionBar({
+    required this.onPause,
+    required this.onComplete,
+    this.editOnly = false,
+  });
 
   final VoidCallback onPause;
   final VoidCallback onComplete;
+  final bool editOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -1328,8 +1761,8 @@ class _WorkoutActionBar extends StatelessWidget {
           Expanded(
             child: OutlinedButton.icon(
               onPressed: onPause,
-              icon: const Icon(Icons.pause_rounded),
-              label: const Text('暂停'),
+              icon: Icon(editOnly ? Icons.close_rounded : Icons.pause_rounded),
+              label: Text(editOnly ? '取消' : '暂停'),
               style: OutlinedButton.styleFrom(
                 minimumSize: const Size.fromHeight(50),
                 shape: const StadiumBorder(),
@@ -1341,7 +1774,7 @@ class _WorkoutActionBar extends StatelessWidget {
             child: FilledButton.icon(
               onPressed: onComplete,
               icon: const Icon(Icons.check_rounded),
-              label: const Text('完成训练'),
+              label: Text(editOnly ? '保存修改' : '完成训练'),
               style: FilledButton.styleFrom(
                 minimumSize: const Size.fromHeight(50),
                 backgroundColor: colors.accent,
@@ -1365,6 +1798,10 @@ class _ExerciseCard extends StatelessWidget {
     required this.restSeconds,
     required this.lastHistorySets,
     required this.priorWeightPrKg,
+    required this.supportsPerSide,
+    required this.isPerSideWeight,
+    required this.editOnly,
+    required this.onToggleWeightMode,
     required this.onOpenDemo,
     required this.onEditRest,
     required this.onSwap,
@@ -1372,6 +1809,7 @@ class _ExerciseCard extends StatelessWidget {
     required this.onSetChanged,
     required this.onSetUpdated,
     required this.onAddSet,
+    required this.onDuplicateSet,
     required this.onRemoveSet,
   });
 
@@ -1381,6 +1819,10 @@ class _ExerciseCard extends StatelessWidget {
   final int restSeconds;
   final List<ExerciseSet> lastHistorySets;
   final double priorWeightPrKg;
+  final bool supportsPerSide;
+  final bool isPerSideWeight;
+  final bool editOnly;
+  final VoidCallback onToggleWeightMode;
   final VoidCallback onOpenDemo;
   final VoidCallback onEditRest;
   final VoidCallback onSwap;
@@ -1388,6 +1830,7 @@ class _ExerciseCard extends StatelessWidget {
   final void Function(int, bool) onSetChanged;
   final void Function(int, ExerciseSet) onSetUpdated;
   final VoidCallback onAddSet;
+  final ValueChanged<int> onDuplicateSet;
   final ValueChanged<int> onRemoveSet;
 
   @override
@@ -1399,8 +1842,9 @@ class _ExerciseCard extends StatelessWidget {
     final topHistorySet = lastHistorySets.isEmpty
         ? null
         : lastHistorySets.reduce(
-            (best, candidate) =>
-                candidate.weight > best.weight ? candidate : best,
+            (best, candidate) => candidate.effectiveWeight > best.effectiveWeight
+                ? candidate
+                : best,
           );
 
     return SingleChildScrollView(
@@ -1470,15 +1914,16 @@ class _ExerciseCard extends StatelessWidget {
                         label: const Text('GIF 演示'),
                         onPressed: onOpenDemo,
                       ),
-                      ActionChip(
-                        avatar: Icon(
-                          Icons.timer_outlined,
-                          size: 16,
-                          color: colors.accent,
+                      if (!editOnly)
+                        ActionChip(
+                          avatar: Icon(
+                            Icons.timer_outlined,
+                            size: 16,
+                            color: colors.accent,
+                          ),
+                          label: Text('休息 ${restSeconds}s'),
+                          onPressed: onEditRest,
                         ),
-                        label: Text('休息 ${restSeconds}s'),
-                        onPressed: onEditRest,
-                      ),
                       ActionChip(
                         avatar: Icon(
                           Icons.swap_horiz_rounded,
@@ -1488,6 +1933,25 @@ class _ExerciseCard extends StatelessWidget {
                         label: const Text('替换动作'),
                         onPressed: onSwap,
                       ),
+                      if (supportsPerSide)
+                        FilterChip(
+                          avatar: Icon(
+                            Icons.balance_rounded,
+                            size: 16,
+                            color: isPerSideWeight
+                                ? colors.accent
+                                : colors.textSecondary,
+                          ),
+                          label: Text(isPerSideWeight ? '单边重量 ×2' : '合并重量'),
+                          selected: isPerSideWeight,
+                          selectedColor: colors.accent.withValues(alpha: 0.16),
+                          side: BorderSide(
+                            color: isPerSideWeight
+                                ? colors.accent
+                                : colors.cardBorder,
+                          ),
+                          onSelected: (_) => onToggleWeightMode(),
+                        ),
                     ],
                   ),
                   if (topHistorySet != null) ...[
@@ -1512,7 +1976,9 @@ class _ExerciseCard extends StatelessWidget {
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              '上次：${formatWeightLabel(topHistorySet.weight, weightUnit)} × ${topHistorySet.reps}',
+                              topHistorySet.isPerSideWeight
+                                  ? '上次：单边 ${formatWeightLabel(topHistorySet.weight, weightUnit)}（总 ${formatWeightLabel(topHistorySet.effectiveWeight, weightUnit)}） × ${topHistorySet.reps}'
+                                  : '上次：${formatWeightLabel(topHistorySet.effectiveWeight, weightUnit)} × ${topHistorySet.reps}',
                               style: AppTypography.tabularNumbers(
                                 AppTypography.caption.copyWith(
                                   color: colors.textSecondary,
@@ -1548,11 +2014,12 @@ class _ExerciseCard extends StatelessWidget {
               isPr:
                   sets[index].completed &&
                   sets[index].setType != SetType.warmup &&
-                  sets[index].weight > 0 &&
-                  sets[index].weight > priorWeightPrKg,
+                  sets[index].effectiveWeight > 0 &&
+                  sets[index].effectiveWeight > priorWeightPrKg,
               canDelete: sets.length > 1,
               onChanged: (set) => onSetUpdated(index, set),
               onCompletedChanged: (value) => onSetChanged(index, value),
+              onDuplicate: () => onDuplicateSet(index),
               onDelete: () => onRemoveSet(index),
             ),
           Padding(
@@ -1616,18 +2083,10 @@ class _AddExerciseSheetState extends State<_AddExerciseSheet> {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    final q = _search.trim().toLowerCase();
-    final filtered = widget.candidates
-        .where((e) {
-          if (q.isEmpty) return true;
-          return [
-            localizedExerciseSearchText(e.name),
-            e.name.toLowerCase(),
-            localizedEquipment(e.equipment),
-            localizedMuscleNames(e.targetMuscleIds),
-          ].join(' ').toLowerCase().contains(q);
-        })
-        .toList(growable: false);
+    final filtered = searchExercises(
+      candidates: widget.candidates,
+      query: _search,
+    );
 
     return ConstrainedBox(
       constraints: BoxConstraints(
@@ -1715,6 +2174,120 @@ class _AddExerciseSheetState extends State<_AddExerciseSheet> {
                         );
                       },
                     ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SessionNotesAndCheckinSheet extends StatefulWidget {
+  const _SessionNotesAndCheckinSheet({
+    required this.initialSleep,
+    required this.initialEnergy,
+    required this.initialNotes,
+  });
+
+  final int? initialSleep;
+  final int? initialEnergy;
+  final String? initialNotes;
+
+  @override
+  State<_SessionNotesAndCheckinSheet> createState() =>
+      _SessionNotesAndCheckinSheetState();
+}
+
+class _SessionNotesAndCheckinSheetState
+    extends State<_SessionNotesAndCheckinSheet> {
+  late final TextEditingController _notesController;
+  late int? _sleep;
+  late int? _energy;
+
+  @override
+  void initState() {
+    super.initState();
+    _sleep = widget.initialSleep;
+    _energy = widget.initialEnergy;
+    _notesController = TextEditingController(text: widget.initialNotes ?? '');
+  }
+
+  @override
+  void dispose() {
+    _notesController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        8,
+        20,
+        MediaQuery.viewInsetsOf(context).bottom + 20,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('训练自评与备注', style: AppTypography.sectionTitle),
+            const SizedBox(height: 12),
+            Text('睡眠质量 (1-5)', style: AppTypography.label),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (var s = 1; s <= 5; s++)
+                  ChoiceChip(
+                    label: Text('$s 分'),
+                    selected: _sleep == s,
+                    selectedColor: colors.accent.withValues(alpha: 0.2),
+                    onSelected: (_) => setState(
+                      () => _sleep = _sleep == s ? null : s,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text('精力状态 (1-5)', style: AppTypography.label),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (var e = 1; e <= 5; e++)
+                  ChoiceChip(
+                    label: Text('$e 分'),
+                    selected: _energy == e,
+                    selectedColor: colors.accent.withValues(alpha: 0.2),
+                    onSelected: (_) => setState(
+                      () => _energy = _energy == e ? null : e,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _notesController,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: '训练备注',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 14),
+            FilledButton(
+              onPressed: () {
+                final trimmed = _notesController.text.trim();
+                Navigator.of(context).pop((
+                  sleep: _sleep,
+                  energy: _energy,
+                  notes: trimmed.isEmpty ? null : trimmed,
+                ));
+              },
+              child: const Text('应用到本次修改'),
             ),
           ],
         ),

@@ -16,6 +16,7 @@ class AppSettings {
     this.restVibrationEnabled = true,
     this.pinnedExerciseIds = const <String>[],
     this.exerciseRestSeconds = const <String, int>{},
+    this.exerciseWeightModes = const <String, String>{},
     this.bodyArtSex = 'male',
     this.heatmapTone = 'ember',
   });
@@ -34,6 +35,7 @@ class AppSettings {
   final bool restVibrationEnabled;
   final List<String> pinnedExerciseIds;
   final Map<String, int> exerciseRestSeconds;
+  final Map<String, String> exerciseWeightModes;
   final String bodyArtSex;
   final String heatmapTone;
 
@@ -51,6 +53,7 @@ class AppSettings {
     bool? restVibrationEnabled,
     List<String>? pinnedExerciseIds,
     Map<String, int>? exerciseRestSeconds,
+    Map<String, String>? exerciseWeightModes,
     String? bodyArtSex,
     String? heatmapTone,
   }) => AppSettings(
@@ -68,6 +71,7 @@ class AppSettings {
     restVibrationEnabled: restVibrationEnabled ?? this.restVibrationEnabled,
     pinnedExerciseIds: pinnedExerciseIds ?? this.pinnedExerciseIds,
     exerciseRestSeconds: exerciseRestSeconds ?? this.exerciseRestSeconds,
+    exerciseWeightModes: exerciseWeightModes ?? this.exerciseWeightModes,
     bodyArtSex: _normalizeBodyArtSex(bodyArtSex ?? this.bodyArtSex),
     heatmapTone: _normalizeHeatmapTone(heatmapTone ?? this.heatmapTone),
   );
@@ -83,6 +87,7 @@ class AppSettings {
     'restVibrationEnabled': restVibrationEnabled,
     'pinnedExerciseIds': pinnedExerciseIds,
     'exerciseRestSeconds': exerciseRestSeconds,
+    'exerciseWeightModes': exerciseWeightModes,
     'bodyArtSex': bodyArtSex,
     'heatmapTone': heatmapTone,
   };
@@ -122,6 +127,19 @@ class AppSettings {
         }
       }
     }
+    final rawExerciseModes = json['exerciseWeightModes'];
+    final parsedExerciseModes = <String, String>{};
+    if (rawExerciseModes is Map) {
+      for (final entry in rawExerciseModes.entries) {
+        final key = entry.key;
+        final value = entry.value;
+        if (key is String &&
+            key.isNotEmpty &&
+            (value == 'perSide' || value == 'total')) {
+          parsedExerciseModes[key] = value as String;
+        }
+      }
+    }
     return AppSettings(
       weightUnit: unit,
       remindersEnabled: json['remindersEnabled'] == true,
@@ -141,6 +159,9 @@ class AppSettings {
       exerciseRestSeconds: parsedExerciseRest.isEmpty
           ? const <String, int>{}
           : Map<String, int>.unmodifiable(parsedExerciseRest),
+      exerciseWeightModes: parsedExerciseModes.isEmpty
+          ? const <String, String>{}
+          : Map<String, String>.unmodifiable(parsedExerciseModes),
       bodyArtSex: _normalizeBodyArtSex(json['bodyArtSex']),
       heatmapTone: _normalizeHeatmapTone(json['heatmapTone']),
     );
@@ -171,6 +192,7 @@ class AppSettings {
       other.restVibrationEnabled == restVibrationEnabled &&
       _listEquals(other.pinnedExerciseIds, pinnedExerciseIds) &&
       _mapEquals(other.exerciseRestSeconds, exerciseRestSeconds) &&
+      _stringMapEquals(other.exerciseWeightModes, exerciseWeightModes) &&
       other.bodyArtSex == bodyArtSex &&
       other.heatmapTone == heatmapTone;
 
@@ -190,6 +212,11 @@ class AppSettings {
         (entry) => Object.hash(entry.key, entry.value),
       ),
     ),
+    Object.hashAllUnordered(
+      exerciseWeightModes.entries.map(
+        (entry) => Object.hash(entry.key, entry.value),
+      ),
+    ),
     bodyArtSex,
     heatmapTone,
   );
@@ -203,6 +230,17 @@ class AppSettings {
   }
 
   static bool _mapEquals(Map<String, int> left, Map<String, int> right) {
+    if (left.length != right.length) return false;
+    for (final entry in left.entries) {
+      if (right[entry.key] != entry.value) return false;
+    }
+    return true;
+  }
+
+  static bool _stringMapEquals(
+    Map<String, String> left,
+    Map<String, String> right,
+  ) {
     if (left.length != right.length) return false;
     for (final entry in left.entries) {
       if (right[entry.key] != entry.value) return false;

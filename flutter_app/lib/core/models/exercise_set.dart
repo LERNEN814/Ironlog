@@ -18,6 +18,7 @@ abstract class ExerciseSet with _$ExerciseSet {
     @Default(SetType.working) SetType setType,
     @Default(false) bool completed,
     String? note,
+    @Default(false) bool isPerSideWeight,
   }) = _ExerciseSet;
 
   const ExerciseSet._();
@@ -25,7 +26,10 @@ abstract class ExerciseSet with _$ExerciseSet {
   factory ExerciseSet.fromJson(Map<String, dynamic> json) =>
       _$ExerciseSetFromJson(json);
 
-  double get volume => weight * reps;
+  /// Total load in kilograms (`weight * 2` when logged per-side).
+  double get effectiveWeight => isPerSideWeight ? weight * 2 : weight;
+
+  double get volume => effectiveWeight * reps;
 
   bool get hasValidInput =>
       exerciseId.trim().isNotEmpty &&

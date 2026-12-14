@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -28,6 +29,7 @@ import 'package:ironlog/features/analytics/presentation/body_weight_trends_secti
 import 'package:ironlog/features/analytics/presentation/history_calendar_section.dart';
 import 'package:ironlog/features/analytics/presentation/one_rm_section.dart';
 import 'package:ironlog/features/exercises/data/exercise_dataset_loader.dart';
+import 'package:ironlog/features/settings/about_author_page.dart';
 import 'package:ironlog/features/settings/settings_page.dart';
 import 'package:ironlog/features/shell/app_shell_page.dart';
 import 'package:ironlog/features/workout/presentation/active_workout_page.dart';
@@ -655,7 +657,7 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
-      expect(find.text('v2.0.0'), findsOneWidget);
+      expect(find.text('v2.1.0'), findsOneWidget);
       expect(
         find.text('© Gym visual - https://gymvisual.com/'),
         findsOneWidget,
@@ -738,33 +740,28 @@ void main() {
       await tester.tap(find.text('已暂停'));
       await tester.pumpAndSettle();
 
-      expect(find.text('训练详情与编辑'), findsOneWidget);
+      expect(find.text('杠铃卧推'), findsOneWidget);
+      expect(find.text('修改训练'), findsOneWidget);
       expect(find.text('继续训练'), findsOneWidget);
 
-      // Verify inline validation renders inside the modal sheet on invalid / non-finite weight
+      // Tap 修改训练 -> opens ActiveWorkoutPage(editOnly: true), edit 自评 + lb weight
+      await tester.tap(find.text('修改训练'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ActiveWorkoutPage), findsOneWidget);
+      expect(find.text('编辑模式 · 不触发计时'), findsOneWidget);
+
+      await tester.tap(find.text('自评'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('5 分').first);
+      await tester.tap(find.text('4 分').last);
+      await tester.tap(find.text('应用到本次修改'));
+      await tester.pumpAndSettle();
+
       final weightField = find.byWidgetPredicate(
         (w) =>
             w is TextField && (w.decoration?.labelText?.contains('lb') ?? false),
       );
-      for (final invalidWeight in const ['-5', 'NaN', 'Infinity']) {
-        await tester.enterText(weightField, invalidWeight);
-        await tester.tap(find.text('保存修改'));
-        await tester.pumpAndSettle();
-        expect(
-          find.descendant(
-            of: find.byType(BottomSheet),
-            matching: find.text('请填写有效的次数和重量。'),
-          ),
-          findsOneWidget,
-          reason: 'Expected validation error for weight "$invalidWeight"',
-        );
-        expect(find.text('训练详情与编辑'), findsOneWidget);
-      }
-
-      // Update sleep=5, energy=4, and valid weight=176.4 lb -> 80 kg
-      await tester.tap(find.byKey(const ValueKey('detail-sleep-5')));
-      await tester.tap(find.byKey(const ValueKey('detail-energy-4')));
-      await tester.enterText(weightField, '176.4');
+      await tester.enterText(weightField.first, '176.4');
       await tester.tap(find.text('保存修改'));
       await tester.pumpAndSettle();
 
@@ -776,13 +773,14 @@ void main() {
       expect(saved.energyLevel, 4);
       expect(saved.sets.single.weight, closeTo(80.0, 0.1));
 
-      // Re-open detail sheet and tap 继续训练 -> launches ActiveWorkoutPage
+      // Re-open unified drawer from history card and tap 继续训练 -> launches live ActiveWorkoutPage
       await tester.tap(find.text('已暂停'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('继续训练'));
       await tester.pumpAndSettle();
 
       expect(find.byType(ActiveWorkoutPage), findsOneWidget);
+      expect(find.text('编辑模式 · 不触发计时'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -1182,6 +1180,299 @@ void main() {
       expect(find.textContaining('导入失败'), findsOneWidget);
       expect(container.read(appSettingsProvider).requireValue, initialSettings);
       expect(await repositories.settings.read(), initialSettings);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'HistoryCalendarSection switches months by swipe and opens bottom drawer with exercise cards and editOnly flow',
+    (tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 3.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final repositories = FitnessRepositories.inMemory();
+      final now = DateTime.now();
+      final dayInCurrentMonth = DateTime(now.year, now.month, math.min(now.day, 15));
+      final bench = ExerciseTemplate(
+        id: 'cal-bench',
+        name: 'barbell bench press',
+        bodyPart: 'chest',
+        equipment: 'barbell',
+        targetMuscleIds: const ['pectorals'],
+        createdAt: DateTime.utc(2026, 12, 1),
+        updatedAt: DateTime.utc(2026, 12, 1),
+      );
+      await repositories.exerciseTemplates.save(bench);
+      await repositories.workoutSessions.save(
+        WorkoutSession(
+          id: 'cal-day-session',
+          startedAt: DateTime(
+            dayInCurrentMonth.year,
+            dayInCurrentMonth.month,
+            dayInCurrentMonth.day,
+            10,
+            30,
+          ).toUtc(),
+          endedAt: DateTime(
+            dayInCurrentMonth.year,
+            dayInCurrentMonth.month,
+            dayInCurrentMonth.day,
+            11,
+            30,
+          ).toUtc(),
+          status: 'completed',
+          exerciseOrder: const ['cal-bench'],
+          sets: const [
+            ExerciseSet(
+              id: 'cal-set-1',
+              exerciseId: 'cal-bench',
+              setIndex: 0,
+              reps: 10,
+              weight: 80,
+              completed: true,
+            ),
+          ],
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            fitnessRepositoriesProvider.overrideWithValue(repositories),
+            exerciseDatasetProvider.overrideWith((ref) async => [bench]),
+            restAudioBridgeProvider.overrideWithValue(
+              _RecordingRestAudioBridge(),
+            ),
+          ],
+          child: const FitnessRecordApp(
+            home: Scaffold(body: HistoryCalendarSection()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Swipe right to switch to previous month, then swipe left back
+      final expectedPrev = DateTime(now.year, now.month - 1);
+      final currentLabel = '${now.year}年${now.month}月';
+      final prevLabel = '${expectedPrev.year}年${expectedPrev.month}月';
+      expect(find.text(currentLabel), findsOneWidget);
+
+      await tester.fling(
+        find.byKey(ValueKey('cal-grid-${now.year}-${now.month}')),
+        const Offset(500, 0),
+        1000,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(prevLabel), findsOneWidget);
+
+      await tester.fling(
+        find.byKey(
+          ValueKey('cal-grid-${expectedPrev.year}-${expectedPrev.month}'),
+        ),
+        const Offset(-500, 0),
+        1000,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(currentLabel), findsOneWidget);
+
+      // Tap day -> opens bottom drawer showing exercise cards & weight/volume
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(ValueKey('cal-grid-${now.year}-${now.month}')),
+          matching: find.text('${dayInCurrentMonth.day}'),
+        ).first,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('总容量 800 kg'), findsOneWidget);
+      expect(find.text('最高 80.0 kg'), findsOneWidget);
+      expect(find.text('修改训练'), findsOneWidget);
+
+      // Tap 修改训练 -> opens ActiveWorkoutPage(editOnly: true) without timer
+      await tester.tap(find.text('修改训练'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ActiveWorkoutPage), findsOneWidget);
+      expect(find.text('编辑模式 · 不触发计时'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'SettingsPage opens AboutAuthorPage from about card',
+    (tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 3.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final repositories = FitnessRepositories.inMemory();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            fitnessRepositoriesProvider.overrideWithValue(repositories),
+            exerciseDatasetProvider.overrideWith((ref) async => const []),
+            restAudioBridgeProvider.overrideWithValue(
+              _RecordingRestAudioBridge(),
+            ),
+          ],
+          child: const FitnessRecordApp(home: SettingsPage()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('settings-about-author-tile')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('settings-about-author-tile')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AboutAuthorPage), findsOneWidget);
+      expect(find.text('LERNEN814'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'OneRmSection filters peak and latest 1RM across history, 1M, 6M, 1Y, and custom months/years',
+    (tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 3.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final repositories = FitnessRepositories.inMemory();
+      final now = DateTime.now();
+      final ex = ExerciseTemplate(
+        id: 'window-bench',
+        name: 'barbell bench press',
+        bodyPart: 'chest',
+        equipment: 'barbell',
+        targetMuscleIds: const ['pectorals'],
+        createdAt: DateTime(2025, 1, 1),
+        updatedAt: DateTime(2025, 1, 1),
+      );
+      await repositories.exerciseTemplates.save(ex);
+
+      // 8 months ago: all-time peak (120kg x 1 = 120.0kg)
+      final eightMonthsAgo = DateTime(now.year, now.month - 8, math.min(now.day, 28), 10);
+      await repositories.workoutSessions.save(
+        WorkoutSession(
+          id: 's-8m',
+          startedAt: eightMonthsAgo.toUtc(),
+          endedAt: eightMonthsAgo.add(const Duration(minutes: 40)).toUtc(),
+          status: 'completed',
+          exerciseOrder: const ['window-bench'],
+          sets: const [
+            ExerciseSet(
+              id: 'set-8m',
+              exerciseId: 'window-bench',
+              setIndex: 0,
+              reps: 1,
+              weight: 120,
+              completed: true,
+            ),
+          ],
+        ),
+      );
+
+      // 3 months ago: 6M/1Y peak (105kg x 1 = 105.0kg)
+      final threeMonthsAgo = DateTime(now.year, now.month - 3, math.min(now.day, 28), 10);
+      await repositories.workoutSessions.save(
+        WorkoutSession(
+          id: 's-3m',
+          startedAt: threeMonthsAgo.toUtc(),
+          endedAt: threeMonthsAgo.add(const Duration(minutes: 40)).toUtc(),
+          status: 'completed',
+          exerciseOrder: const ['window-bench'],
+          sets: const [
+            ExerciseSet(
+              id: 'set-3m',
+              exerciseId: 'window-bench',
+              setIndex: 0,
+              reps: 1,
+              weight: 105,
+              completed: true,
+            ),
+          ],
+        ),
+      );
+
+      // 5 days ago: 1M peak/latest (90kg x 1 = 90.0kg)
+      final fiveDaysAgo = now.subtract(const Duration(days: 5));
+      await repositories.workoutSessions.save(
+        WorkoutSession(
+          id: 's-5d',
+          startedAt: fiveDaysAgo.toUtc(),
+          endedAt: fiveDaysAgo.add(const Duration(minutes: 40)).toUtc(),
+          status: 'completed',
+          exerciseOrder: const ['window-bench'],
+          sets: const [
+            ExerciseSet(
+              id: 'set-5d',
+              exerciseId: 'window-bench',
+              setIndex: 0,
+              reps: 1,
+              weight: 90,
+              completed: true,
+            ),
+          ],
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            fitnessRepositoriesProvider.overrideWithValue(repositories),
+            exerciseDatasetProvider.overrideWith((ref) async => [ex]),
+          ],
+          child: const FitnessRecordApp(
+            home: Scaffold(body: AnalyticsTabPage(initialSegment: 1)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Default: 历史巅峰 -> 120.0 kg
+      expect(find.text('历史巅峰综合 1RM'), findsOneWidget);
+      expect(find.text('120.0 kg'), findsWidgets);
+
+      // 1 个月 -> 90.0 kg + all-time reference
+      await tester.tap(find.byKey(const ValueKey('onerm-window-month1')));
+      await tester.pumpAndSettle();
+      expect(find.text('近 1 个月巅峰综合 1RM'), findsOneWidget);
+      expect(find.text('90.0 kg'), findsWidgets);
+      expect(find.text('历史总巅峰：120.0 kg'), findsOneWidget);
+
+      // 半年 -> 105.0 kg, toggle 最近 -> 90.0 kg
+      await tester.tap(find.byKey(const ValueKey('onerm-window-months6')));
+      await tester.pumpAndSettle();
+      expect(find.text('近半年巅峰综合 1RM'), findsOneWidget);
+      expect(find.text('105.0 kg'), findsWidgets);
+      await tester.tap(find.text('最近'));
+      await tester.pumpAndSettle();
+      expect(find.text('近半年最近综合 1RM'), findsOneWidget);
+      expect(find.text('90.0 kg'), findsWidgets);
+
+      // 1 年 -> 120.0 kg
+      await tester.tap(find.byKey(const ValueKey('onerm-window-year1')));
+      await tester.pumpAndSettle();
+      expect(find.text('近 1 年巅峰综合 1RM'), findsOneWidget);
+      expect(find.text('120.0 kg'), findsWidgets);
+
+      // 自定义 -> choose 2 个月 -> 90.0 kg (excludes 3m ago 105kg)
+      await tester.tap(find.byKey(const ValueKey('onerm-window-custom')));
+      await tester.pumpAndSettle();
+      expect(find.text('自定义 1RM 时间范围'), findsOneWidget);
+      await tester.tap(find.text('2 个月'));
+      await tester.tap(find.text('应用时间段'));
+      await tester.pumpAndSettle();
+      expect(find.text('近 2 个月巅峰综合 1RM'), findsOneWidget);
+      expect(find.text('90.0 kg'), findsWidgets);
       expect(tester.takeException(), isNull);
     },
   );

@@ -427,4 +427,46 @@ void main() {
     ];
     expect(OneRmCalculator.summarizeExercise(activeOnly, 'bench'), isNull);
   });
+
+  test('isPerSideWeight doubles effectiveWeight, volume, PR, and 1RM estimates', () {
+    final unilateral = makeSession(
+      id: 'db-1',
+      startedAt: DateTime(2026, 4, 1),
+      sets: [
+        const ExerciseSet(
+          id: 'u1',
+          exerciseId: 'db-press',
+          setIndex: 0,
+          reps: 10,
+          weight: 22.5,
+          completed: true,
+          isPerSideWeight: true,
+        ),
+      ],
+    );
+    final totalLogged = makeSession(
+      id: 'db-2',
+      startedAt: DateTime(2026, 4, 1),
+      sets: [
+        const ExerciseSet(
+          id: 't1',
+          exerciseId: 'db-press',
+          setIndex: 0,
+          reps: 10,
+          weight: 45.0,
+          completed: true,
+          isPerSideWeight: false,
+        ),
+      ],
+    );
+
+    expect(unilateral.sets.single.effectiveWeight, closeTo(45.0, 1e-6));
+    expect(unilateral.totalVolume, closeTo(450.0, 1e-6));
+    expect(personalRecordsByExercise([unilateral])['db-press'], closeTo(45.0, 1e-6));
+
+    final uniEst = OneRmCalculator.estimateSession(unilateral, 'db-press')!;
+    final totEst = OneRmCalculator.estimateSession(totalLogged, 'db-press')!;
+    expect(uniEst.topSetWeightKg, closeTo(45.0, 1e-6));
+    expect(uniEst.compositeKg, closeTo(totEst.compositeKg, 1e-6));
+  });
 }

@@ -159,6 +159,33 @@ Future<void> resumePausedWorkoutFlow(
   );
 }
 
+/// Opens a historical [session] inside [ActiveWorkoutPage] in `editOnly` mode
+/// (suppressing rest timers and auto-advance).
+Future<void> editWorkoutSessionFlow(
+  BuildContext context,
+  WidgetRef ref,
+  WorkoutSession session,
+) async {
+  final catalog = await loadWorkoutExerciseCatalog(ref);
+  if (!context.mounted) return;
+  final byId = <String, ExerciseTemplate>{
+    for (final exercise in catalog.all) exercise.id: exercise,
+  };
+  final exercises = resolveSessionRoutineExercises(session, byId);
+  if (exercises.isEmpty) return;
+  await Navigator.of(context).push<void>(
+    SpringPageRoute<void>(
+      builder: (_) => ActiveWorkoutPage(
+        exercises: exercises,
+        routineId: session.templateId,
+        existingSession: session,
+        sessionTitle: '修改训练记录',
+        editOnly: true,
+      ),
+    ),
+  );
+}
+
 /// Starts a workout from a split [routine] inside [ActiveWorkoutPage].
 Future<void> launchRoutineWorkoutFlow(
   BuildContext context,

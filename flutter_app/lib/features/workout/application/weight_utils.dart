@@ -3,6 +3,23 @@ import '../../../core/models/domain_enums.dart';
 /// Standard conversion factor from kilograms to pounds.
 const double kKgToLbFactor = 2.2046226218;
 
+const Set<String> _barbellAndCableEquipment = <String>{
+  'barbell',
+  'olympic barbell',
+  'ez barbell',
+  'trap bar',
+  'cable',
+  'rope',
+};
+
+/// Returns `true` for non-barbell, non-cable exercises where users may log
+/// either per-side weight (doubled in volume/1RM/PR calculations) or total weight.
+bool supportsPerSideWeight(String? equipment) {
+  final normalized = equipment?.trim().toLowerCase() ?? '';
+  if (normalized.isEmpty) return true;
+  return !_barbellAndCableEquipment.contains(normalized);
+}
+
 /// Converts canonical kilogram [kg] into the user's display [unit].
 double kgToDisplayWeight(double kg, WeightUnit unit) =>
     unit == WeightUnit.lb ? kg * kKgToLbFactor : kg;
