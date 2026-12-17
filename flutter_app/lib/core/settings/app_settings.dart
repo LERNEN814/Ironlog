@@ -19,6 +19,8 @@ class AppSettings {
     this.exerciseWeightModes = const <String, String>{},
     this.bodyArtSex = 'male',
     this.heatmapTone = 'ember',
+    this.hasCompletedInitialPermissionPrompt = false,
+    this.backgroundPermissionPromptDismissedForever = false,
   });
 
   static const int minRestSeconds = 30;
@@ -38,6 +40,8 @@ class AppSettings {
   final Map<String, String> exerciseWeightModes;
   final String bodyArtSex;
   final String heatmapTone;
+  final bool hasCompletedInitialPermissionPrompt;
+  final bool backgroundPermissionPromptDismissedForever;
 
   static const defaults = AppSettings();
 
@@ -56,6 +60,8 @@ class AppSettings {
     Map<String, String>? exerciseWeightModes,
     String? bodyArtSex,
     String? heatmapTone,
+    bool? hasCompletedInitialPermissionPrompt,
+    bool? backgroundPermissionPromptDismissedForever,
   }) => AppSettings(
     weightUnit: weightUnit ?? this.weightUnit,
     remindersEnabled: remindersEnabled ?? this.remindersEnabled,
@@ -74,6 +80,12 @@ class AppSettings {
     exerciseWeightModes: exerciseWeightModes ?? this.exerciseWeightModes,
     bodyArtSex: _normalizeBodyArtSex(bodyArtSex ?? this.bodyArtSex),
     heatmapTone: _normalizeHeatmapTone(heatmapTone ?? this.heatmapTone),
+    hasCompletedInitialPermissionPrompt:
+        hasCompletedInitialPermissionPrompt ??
+        this.hasCompletedInitialPermissionPrompt,
+    backgroundPermissionPromptDismissedForever:
+        backgroundPermissionPromptDismissedForever ??
+        this.backgroundPermissionPromptDismissedForever,
   );
 
   Map<String, Object?> toJson() => {
@@ -90,6 +102,9 @@ class AppSettings {
     'exerciseWeightModes': exerciseWeightModes,
     'bodyArtSex': bodyArtSex,
     'heatmapTone': heatmapTone,
+    'hasCompletedInitialPermissionPrompt': hasCompletedInitialPermissionPrompt,
+    'backgroundPermissionPromptDismissedForever':
+        backgroundPermissionPromptDismissedForever,
   };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -164,6 +179,10 @@ class AppSettings {
           : Map<String, String>.unmodifiable(parsedExerciseModes),
       bodyArtSex: _normalizeBodyArtSex(json['bodyArtSex']),
       heatmapTone: _normalizeHeatmapTone(json['heatmapTone']),
+      hasCompletedInitialPermissionPrompt:
+          json['hasCompletedInitialPermissionPrompt'] == true,
+      backgroundPermissionPromptDismissedForever:
+          json['backgroundPermissionPromptDismissedForever'] == true,
     );
   }
 
@@ -194,7 +213,11 @@ class AppSettings {
       _mapEquals(other.exerciseRestSeconds, exerciseRestSeconds) &&
       _stringMapEquals(other.exerciseWeightModes, exerciseWeightModes) &&
       other.bodyArtSex == bodyArtSex &&
-      other.heatmapTone == heatmapTone;
+      other.heatmapTone == heatmapTone &&
+      other.hasCompletedInitialPermissionPrompt ==
+          hasCompletedInitialPermissionPrompt &&
+      other.backgroundPermissionPromptDismissedForever ==
+          backgroundPermissionPromptDismissedForever;
 
   @override
   int get hashCode => Object.hash(
@@ -219,6 +242,8 @@ class AppSettings {
     ),
     bodyArtSex,
     heatmapTone,
+    hasCompletedInitialPermissionPrompt,
+    backgroundPermissionPromptDismissedForever,
   );
 
   static bool _listEquals(List<String> left, List<String> right) {

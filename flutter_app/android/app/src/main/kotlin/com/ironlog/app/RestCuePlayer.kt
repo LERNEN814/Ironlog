@@ -9,6 +9,8 @@ import android.media.MediaPlayer
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -54,6 +56,8 @@ object RestCuePlayer {
     private var activeAudioManager: AudioManager? = null
     private var activeFocusRequest: AudioFocusRequest? = null
     private var activeCleanupRunnable: Runnable? = null
+    private var activeWakeLock: PowerManager.WakeLock? = null
+    private var activeOnComplete: (() -> Unit)? = null
 
     /**
      * Returns true when a Bluetooth, wired, USB, or BLE headset/hearing device
@@ -93,10 +97,22 @@ object RestCuePlayer {
     }
 
     /**
-     * Plays the rest completion cue according to [alertModeName] and [vibrate].
+     * Plays the rest completion cue according to [alertModeName] and [vibrate],
+     * holding a bounded partial wake lock until playback/vibration finishes and
+     * invoking [onComplete] once settled.
      */
-    fun playCue(context: Context, alertModeName: String, vibrate: Boolean) {
-        if (alertModeName == "silent") return
+    fun playCue(
+        context: Context,
+        alertModeName: String,
+        vibrate: Boolean,
+        onComplete: (() -> Unit)? = null,
+    ) {
+        if (alertModeName == "silent") {
+            if (onComplete != null) {
+                mainHandler.post { onComplete() }
+            }
+            return
+        }
         val appContext = context.applicationContext
         val shouldPlayAudio = when (alertModeName) {
             "vibrateOnly" -> false
@@ -105,17 +121,33 @@ object RestCuePlayer {
             else -> isHeadsetConnected(appContext)
         }
         if (shouldPlayAudio) {
-            playSynthesizedChime(appContext)
+            playSynthesizedChime(appContext, onComplete)
         }
         if (vibrate) {
             triggerVibration(appContext)
         }
+        if (!shouldPlayAudio && onComplete != null) {
+            if (vibrate) {
+                mainHandler.postDelayed({ onComplete() }, 450L)
+            } else {
+                mainHandler.post { onComplete() }
+            }
+        }
     }
 
-    private fun playSynthesizedChime(appContext: Context) {
+    private fun playSynthesizedChime(
+        appContext: Context,
+        onComplete: (() -> Unit)? = null,
+    ) {
         val audioManager =
-            appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-        val wavFile = ensureChimeWavFile(appContext) ?: return
+            appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: run {
+                onComplete?.let { mainHandler.post { it() } }
+                return
+            }
+        val wavFile = ensureChimeWavFile(appContext) ?: run {
+            onComplete?.let { mainHandler.post { it() } }
+            return
+        }
 
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -125,6 +157,7 @@ object RestCuePlayer {
         synchronized(playbackLock) {
             releaseActivePlaybackLocked()
 
+            activeWakeLock = acquirePlaybackWakeLock(appContext)
             val focusRequest = requestTransientDuckFocus(audioManager, audioAttributes)
             val player = MediaPlayer()
             try {
@@ -138,12 +171,17 @@ object RestCuePlayer {
                 } catch (_: Exception) {
                 }
                 abandonFocus(audioManager, focusRequest)
+                releaseWakeLockLocked()
+                if (onComplete != null) {
+                    mainHandler.post { onComplete() }
+                }
                 return
             }
 
             activePlayer = player
             activeAudioManager = audioManager
             activeFocusRequest = focusRequest
+            activeOnComplete = onComplete
 
             player.setOnCompletionListener { finished ->
                 synchronized(playbackLock) {
@@ -195,6 +233,9 @@ object RestCuePlayer {
         activeCleanupRunnable?.let { mainHandler.removeCallbacks(it) }
         activeCleanupRunnable = null
 
+        val onComplete = activeOnComplete
+        activeOnComplete = null
+
         activePlayer?.let { player ->
             try {
                 if (player.isPlaying) {
@@ -220,6 +261,38 @@ object RestCuePlayer {
         }
         activeAudioManager = null
         activeFocusRequest = null
+        releaseWakeLockLocked()
+
+        if (onComplete != null) {
+            mainHandler.post { onComplete() }
+        }
+    }
+
+    private fun acquirePlaybackWakeLock(appContext: Context): PowerManager.WakeLock? {
+        return try {
+            val powerManager =
+                appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return null
+            powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "IronLog:RestCuePlayback")
+                .apply {
+                    setReferenceCounted(false)
+                    acquire(5_000L)
+                }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun releaseWakeLockLocked() {
+        val lock = activeWakeLock
+        activeWakeLock = null
+        if (lock != null) {
+            try {
+                if (lock.isHeld) {
+                    lock.release()
+                }
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun requestTransientDuckFocus(
@@ -281,7 +354,13 @@ object RestCuePlayer {
 
         val timings = longArrayOf(0L, 110L, 70L, 140L)
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val effect = VibrationEffect.createWaveform(timings, -1)
+                val attributes = VibrationAttributes.Builder()
+                    .setUsage(VibrationAttributes.USAGE_ALARM)
+                    .build()
+                vibrator.vibrate(effect, attributes)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 vibrator.vibrate(VibrationEffect.createWaveform(timings, -1))
             } else {
                 @Suppress("DEPRECATION")

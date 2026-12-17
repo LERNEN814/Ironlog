@@ -4,9 +4,9 @@
 
 面向真实力量训练场景打造：零联网权限、流畅液态玻璃界面与物理动效、统一矢量解剖肌肉热力图、中文化全离线动作库、蓝牙耳机友好的组间歇媒体通道提醒，以及多公式结合训练量感知的 1RM 综合估算。
 
-- **最新版本下载**：[GitHub Releases (v2.1.0)](https://github.com/LERNEN814/ironlog/releases/latest)
-  - 预编译安装包 `IronLog-v2.1.0-android.apk`（`189.9 MB`）已内置全部 **1,324** 个中文化离线动作与演示媒体。
-  - SHA-256：`A87A888D97D50545BBCA0D96882C4D2309C08EF8238D2144527B696EFB35B587`
+- **最新版本下载**：[GitHub Releases (v2.1.1)](https://github.com/LERNEN814/ironlog/releases/latest)
+  - 预编译安装包 `IronLog-v2.1.1-android.apk`（`189.9 MB`）已内置全部 **1,324** 个中文化离线动作与演示媒体。
+  - SHA-256：`ABBFD8A5626D6C83DDC85621B0E2FE3C7C4FB622B4785E655B39CEB1DAA17617`
 
 ---
 
@@ -33,6 +33,7 @@
 
 ### 4. 蓝牙耳机友好的组间歇提醒
 - **媒体通道原生提示音**：Android 原生 `RestTimerForegroundService` 与 `RestCuePlayer` 使用预生成的 48kHz 立体声谐波 WAV，通过 `USAGE_MEDIA` / `CONTENT_TYPE_MUSIC` 播放，连接蓝牙耳机时可直接由耳机稳定输出提示音，避免仅响手机扬声器。
+- **息屏唤醒与通知栏实时倒计时**：采用 SystemUI 原生倒计时控件（`setUsesChronometer` + `setChronometerCountDown`）在后台保持通知栏每秒平滑刷新；同时结合 `AlarmManager` 精确闹钟唤醒与播放期间 `PARTIAL_WAKE_LOCK` 保活，并在设置页提供「后台保活与权限」自检卡片与三星 One UI 后台策略引导。
 - **顺手的时间调节颗粒度**：休息倒计时胶囊提供 **`-30s` / `+30s`** 快捷增减，并在设置页支持实时铃声试听与触感反馈开关。
 
 ### 5. 多算法 + 训练量感知 1RM 综合估算
@@ -109,6 +110,9 @@ adb install --user 0 -r build/app/outputs/flutter-apk/app-release.apk
 
 - `POST_NOTIFICATIONS`：组间歇计时与前台服务通知显示
 - `VIBRATE`：组间歇结束震动提示
+- `WAKE_LOCK`：息屏闹钟唤醒与提示音播放期间保持短暂唤醒
+- `SCHEDULE_EXACT_ALARM`：息屏或 Doze 休眠时按精确时刻触发组间歇结束提醒
+- `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`：引导将应用设为电池不受限制，减少系统休眠拦截
 - `RECEIVE_BOOT_COMPLETED`：系统重启后恢复本地通知调度
 - `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_MEDIA_PLAYBACK`：后台组间歇计时与媒体通道提示音播放
 

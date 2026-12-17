@@ -1,8 +1,14 @@
+import 'dart:async';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/permissions/background_permission_service.dart';
+import '../../core/providers/settings_providers.dart';
+import '../../core/settings/app_settings.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/ui/glass/edge_blur.dart';
 import '../../core/ui/glass/glass_nav_bar.dart';
 import '../../core/ui/motion/rest_glow.dart';
@@ -31,7 +37,8 @@ class AppShellPage extends ConsumerStatefulWidget {
   ConsumerState<AppShellPage> createState() => AppShellPageState();
 }
 
-class AppShellPageState extends ConsumerState<AppShellPage> {
+class AppShellPageState extends ConsumerState<AppShellPage>
+    with WidgetsBindingObserver {
   static const List<GlassNavItem> _navItems = <GlassNavItem>[
     GlassNavItem(
       icon: Icons.home_outlined,
@@ -61,12 +68,197 @@ class AppShellPageState extends ConsumerState<AppShellPage> {
   bool _forward = true;
   int _analyticsSegment = 0;
   String? _exerciseMuscleFilter;
+  bool _startupPermissionCheckStarted = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _currentIndex = widget.initialTab.clamp(0, _navItems.length - 1);
     _previousIndex = _currentIndex;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final loaded = ref.read(appSettingsProvider).valueOrNull;
+      if (loaded != null) {
+        unawaited(_maybeRunStartupPermissionCheck(loaded));
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(ref.read(restTimerProvider.notifier).syncNow());
+    }
+  }
+
+  Future<void> _maybeRunStartupPermissionCheck(AppSettings settings) async {
+    if (_startupPermissionCheckStarted || !mounted) return;
+    _startupPermissionCheckStarted = true;
+
+    final status = await ref
+        .read(backgroundPermissionBridgeProvider)
+        .getPermissionStatus();
+    if (!mounted || !status.supported || status.allGranted) return;
+
+    final latest = ref.read(appSettingsProvider).valueOrNull ?? settings;
+    if (latest.hasCompletedInitialPermissionPrompt &&
+        latest.backgroundPermissionPromptDismissedForever) {
+      return;
+    }
+
+    final isFirstLaunchPrompt = !latest.hasCompletedInitialPermissionPrompt;
+    var actionHandled = false;
+    final colors = AppColors.of(context);
+    final items = <({String label, String detail, bool granted})>[
+      (
+        label: '通知权限',
+        detail: '保证后台休息倒计时常驻通知正常显示',
+        granted: status.notificationsGranted,
+      ),
+      (
+        label: '闹钟与精确提醒',
+        detail: '黑屏休眠时按时唤醒设备播放提示音与震动',
+        granted: status.exactAlarmGranted,
+      ),
+      (
+        label: '电池不受限制',
+        detail: '避免系统在息屏后冻结后台计时或推迟通知',
+        granted: status.batteryOptimizationIgnored,
+      ),
+    ];
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (dialogContext) => AlertDialog(
+        key: const Key('background-permission-dialog'),
+        title: Text(
+          isFirstLaunchPrompt ? '开启后台保活与息屏提醒权限' : '后台保活权限自检',
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                isFirstLaunchPrompt
+                    ? '为确保锁屏或后台状态下组间歇倒计时持续刷新，且蓝牙耳机准时响铃，请开启以下权限：'
+                    : '检测到以下后台保活权限尚未开启，息屏时可能会延迟提示音或暂停通知栏倒计时：',
+                style: AppTypography.body.copyWith(color: colors.textSecondary),
+              ),
+              const SizedBox(height: 12),
+              for (final item in items)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        item.granted
+                            ? Icons.check_circle_rounded
+                            : Icons.warning_amber_rounded,
+                        size: 18,
+                        color: item.granted
+                            ? colors.recoveryLow
+                            : colors.accent,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${item.label} · ${item.granted ? '已开启' : '未开启'}',
+                              style: AppTypography.bodyStrong.copyWith(
+                                color: colors.textPrimary,
+                              ),
+                            ),
+                            Text(
+                              item.detail,
+                              style: AppTypography.caption.copyWith(
+                                color: colors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (status.isSamsung) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'One UI 提示：请同时确认系统设置中未将 IronLog 加入「深度休眠应用」。',
+                  style: AppTypography.caption.copyWith(
+                    color: colors.accent,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            key: const Key('perm-dialog-never'),
+            onPressed: () async {
+              actionHandled = true;
+              await ref
+                  .read(appSettingsProvider.notifier)
+                  .markInitialPermissionPromptShown(
+                    latest,
+                    dismissForever: true,
+                  );
+              if (dialogContext.mounted) {
+                Navigator.of(dialogContext).pop();
+              }
+            },
+            child: const Text('不再显示'),
+          ),
+          TextButton(
+            key: const Key('perm-dialog-close'),
+            onPressed: () async {
+              actionHandled = true;
+              await ref
+                  .read(appSettingsProvider.notifier)
+                  .markInitialPermissionPromptShown(latest);
+              if (dialogContext.mounted) {
+                Navigator.of(dialogContext).pop();
+              }
+            },
+            child: const Text('关闭'),
+          ),
+          FilledButton(
+            key: const Key('perm-dialog-open-settings'),
+            onPressed: () async {
+              actionHandled = true;
+              await ref
+                  .read(appSettingsProvider.notifier)
+                  .markInitialPermissionPromptShown(latest);
+              if (dialogContext.mounted) {
+                Navigator.of(dialogContext).pop();
+              }
+              if (mounted) {
+                openSettings(focusBackgroundPermissions: true);
+              }
+            },
+            child: const Text('前往权限设置'),
+          ),
+        ],
+      ),
+    );
+
+    if (!actionHandled && mounted && isFirstLaunchPrompt) {
+      await ref
+          .read(appSettingsProvider.notifier)
+          .markInitialPermissionPromptShown(latest);
+    }
   }
 
   /// Switches the active tab index clamped to `0..3` with directional motion.
@@ -104,9 +296,13 @@ class AppShellPageState extends ConsumerState<AppShellPage> {
   }
 
   /// Pushes the Settings page using the standard spring page transition.
-  void openSettings() {
+  void openSettings({bool focusBackgroundPermissions = false}) {
     Navigator.of(context).push<void>(
-      SpringPageRoute<void>(builder: (_) => const SettingsPage()),
+      SpringPageRoute<void>(
+        builder: (_) => SettingsPage(
+          focusBackgroundPermissions: focusBackgroundPermissions,
+        ),
+      ),
     );
   }
 
@@ -122,7 +318,7 @@ class AppShellPageState extends ConsumerState<AppShellPage> {
           onStartRoutine: (routine) =>
               launchRoutineWorkoutFlow(context, ref, routine),
           onOpenBodyWeightAnalytics: openBodyWeightAnalytics,
-          onOpenSettings: openSettings,
+          onOpenSettings: () => openSettings(),
         );
       case 1:
         return const WorkoutTabPage(key: ValueKey('tab-1-workout'));
@@ -157,6 +353,13 @@ class AppShellPageState extends ConsumerState<AppShellPage> {
     final disableAnimations =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
+
+    ref.listen<AsyncValue<AppSettings>>(appSettingsProvider, (_, next) {
+      final loaded = next.valueOrNull;
+      if (loaded != null) {
+        unawaited(_maybeRunStartupPermissionCheck(loaded));
+      }
+    });
 
     ref.listen<RestTimerState>(restTimerProvider, (previous, next) {
       if (previous != null && !previous.justFinished && next.justFinished) {

@@ -110,7 +110,7 @@ class AboutAuthorPage extends StatelessWidget {
                               ),
                             ),
                             child: Text(
-                              'IronLog v2.1.0 · 纯本地离线版',
+                              'IronLog v2.1.1 · 纯本地离线版',
                               style: AppTypography.tabularNumbers(
                                 AppTypography.label.copyWith(
                                   color: colors.accent,

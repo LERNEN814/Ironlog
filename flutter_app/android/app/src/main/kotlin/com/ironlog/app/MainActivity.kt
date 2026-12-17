@@ -1,10 +1,21 @@
 package com.ironlog.app
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlarmManager
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
 import android.provider.OpenableColumns
+import android.provider.Settings
+import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -16,14 +27,17 @@ class MainActivity : FlutterActivity() {
     private val storageChannel = "ironlog/storage"
     private val exportChannel = "ironlog/export"
     private val audioChannel = "ironlog/audio"
+    private val permissionsChannel = "ironlog/permissions"
 
     private val reqCreateDocument = 4101
     private val reqOpenDocument = 4102
+    private val reqPostNotifications = 4103
     private val maxImportBytes = 32 * 1024 * 1024
 
     private var pendingSaveResult: MethodChannel.Result? = null
     private var pendingSaveContent: String? = null
     private var pendingPickResult: MethodChannel.Result? = null
+    private var pendingNotifPermissionResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -188,6 +202,31 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, permissionsChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getPermissionStatus" -> result.success(buildPermissionStatusMap())
+                    "requestNotificationPermission" -> {
+                        val openSettingsFallback =
+                            call.argument<Boolean>("openSettingsFallback") ?: true
+                        handleRequestNotificationPermission(openSettingsFallback, result)
+                    }
+                    "openNotificationSettings" -> {
+                        result.success(openNotificationSettingsScreen())
+                    }
+                    "openExactAlarmSettings" -> {
+                        result.success(openExactAlarmSettingsScreen())
+                    }
+                    "requestIgnoreBatteryOptimizations" -> {
+                        result.success(openBatteryOptimizationScreen())
+                    }
+                    "openAppDetailsSettings" -> {
+                        result.success(openAppDetailsSettingsScreen())
+                    }
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     @Suppress("DEPRECATION")
@@ -279,6 +318,147 @@ class MainActivity : FlutterActivity() {
                 }
             }
             else -> super.onActivityResult(requestCode, resultCode, data)
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        if (requestCode == reqPostNotifications) {
+            val callback = pendingNotifPermissionResult
+            pendingNotifPermissionResult = null
+            if (callback != null) {
+                val granted = areNotificationsGranted()
+                if (!granted &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    !ActivityCompat.shouldShowRequestPermissionRationale(
+                        this,
+                        Manifest.permission.POST_NOTIFICATIONS,
+                    )
+                ) {
+                    openNotificationSettingsScreen()
+                }
+                callback.success(granted)
+                return
+            }
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
+    private fun areNotificationsGranted(): Boolean {
+        val enabledInManager = NotificationManagerCompat.from(this).areNotificationsEnabled()
+        if (!enabledInManager) return false
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
+    private fun isExactAlarmGranted(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val alarmManager = getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
+        return alarmManager.canScheduleExactAlarms()
+    }
+
+    private fun isBatteryOptimizationIgnored(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+        return powerManager.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    private fun buildPermissionStatusMap(): Map<String, Any> = mapOf(
+        "supported" to true,
+        "notificationsGranted" to areNotificationsGranted(),
+        "exactAlarmGranted" to isExactAlarmGranted(),
+        "batteryOptimizationIgnored" to isBatteryOptimizationIgnored(),
+        "isSamsung" to Build.MANUFACTURER.equals("samsung", ignoreCase = true),
+        "sdkInt" to Build.VERSION.SDK_INT,
+    )
+
+    private fun handleRequestNotificationPermission(
+        openSettingsFallback: Boolean,
+        result: MethodChannel.Result,
+    ) {
+        if (areNotificationsGranted()) {
+            result.success(true)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (pendingNotifPermissionResult != null) {
+                result.success(false)
+                return
+            }
+            pendingNotifPermissionResult = result
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                reqPostNotifications,
+            )
+            return
+        }
+        if (openSettingsFallback) {
+            openNotificationSettingsScreen()
+        }
+        result.success(areNotificationsGranted())
+    }
+
+    private fun openNotificationSettingsScreen(): Boolean {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            }
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+        }
+        return startSettingsIntent(intent) || openAppDetailsSettingsScreen()
+    }
+
+    private fun openExactAlarmSettingsScreen(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val intent = Intent(
+                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                Uri.parse("package:$packageName"),
+            )
+            if (startSettingsIntent(intent)) return true
+        }
+        return openAppDetailsSettingsScreen()
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun openBatteryOptimizationScreen(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val directIntent = Intent(
+                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:$packageName"),
+            )
+            if (startSettingsIntent(directIntent)) return true
+
+            val listIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+            if (startSettingsIntent(listIntent)) return true
+        }
+        return openAppDetailsSettingsScreen()
+    }
+
+    private fun openAppDetailsSettingsScreen(): Boolean {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:$packageName"),
+        )
+        return startSettingsIntent(intent)
+    }
+
+    private fun startSettingsIntent(intent: Intent): Boolean {
+        return try {
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 

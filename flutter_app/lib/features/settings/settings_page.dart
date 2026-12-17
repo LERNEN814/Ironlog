@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/audio/rest_audio_service.dart';
 import '../../core/models/domain_enums.dart';
+import '../../core/permissions/background_permission_service.dart';
 import '../../core/providers/notification_providers.dart';
 import '../../core/providers/settings_providers.dart';
 import '../../core/settings/app_settings.dart';
@@ -23,24 +24,67 @@ import 'backup_actions.dart';
 /// rest-timer cues + live preview, training reminders, JSON/CSV backups,
 /// and GymVisual attribution.
 class SettingsPage extends ConsumerStatefulWidget {
-  const SettingsPage({super.key});
+  const SettingsPage({super.key, this.focusBackgroundPermissions = false});
+
+  final bool focusBackgroundPermissions;
 
   @override
   ConsumerState<SettingsPage> createState() => _SettingsPageState();
 }
 
-class _SettingsPageState extends ConsumerState<SettingsPage> {
+class _SettingsPageState extends ConsumerState<SettingsPage>
+    with WidgetsBindingObserver {
   static const int _minSettingsRestSeconds = 30;
   static const int _maxSettingsRestSeconds = 300;
   static const int _restStepSeconds = 30;
 
+  final GlobalKey _permissionsSectionKey = GlobalKey();
   bool _headsetConnected = false;
   bool _previewingCue = false;
+  BackgroundPermissionStatus _permissionStatus =
+      const BackgroundPermissionStatus.unsupported();
 
   @override
   void initState() {
     super.initState();
-    Future.microtask(_refreshHeadsetStatus);
+    WidgetsBinding.instance.addObserver(this);
+    Future.microtask(() async {
+      await Future.wait([_refreshHeadsetStatus(), _refreshPermissionStatus()]);
+      if (widget.focusBackgroundPermissions && mounted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final targetContext = _permissionsSectionKey.currentContext;
+          if (targetContext != null) {
+            Scrollable.ensureVisible(
+              targetContext,
+              duration: const Duration(milliseconds: 350),
+              curve: Curves.easeOutCubic,
+            );
+          }
+        });
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refreshHeadsetStatus());
+      unawaited(_refreshPermissionStatus());
+    }
+  }
+
+  Future<void> _refreshPermissionStatus() async {
+    final status = await ref
+        .read(backgroundPermissionBridgeProvider)
+        .getPermissionStatus();
+    if (!mounted) return;
+    setState(() => _permissionStatus = status);
   }
 
   Future<void> _refreshHeadsetStatus() async {
@@ -187,9 +231,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           slivers: [
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
-              sliver: SliverList(
-                delegate: SliverChildListDelegate(
-                  riseAll([
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: riseAll([
                 _SectionLabel(title: '外观与单位', colors: colors),
                 const SizedBox(height: 8),
                 GlassCard(
@@ -535,6 +580,60 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 ),
                 ),
                 const SizedBox(height: 18),
+                KeyedSubtree(
+                  key: _permissionsSectionKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _SectionLabel(title: '后台保活与权限', colors: colors),
+                      const SizedBox(height: 8),
+                      _BackgroundPermissionsCard(
+                        key: const Key('settings-background-permissions-card'),
+                        status: _permissionStatus,
+                        startupSelfCheckEnabled:
+                            !settings.backgroundPermissionPromptDismissedForever,
+                        colors: colors,
+                        onRefresh: _refreshPermissionStatus,
+                        onTapNotifications: () async {
+                          final bridge = ref.read(
+                            backgroundPermissionBridgeProvider,
+                          );
+                          await bridge.requestNotificationPermission(
+                            openSettingsFallback: true,
+                          );
+                          await _refreshPermissionStatus();
+                        },
+                        onTapExactAlarm: () async {
+                          await ref
+                              .read(backgroundPermissionBridgeProvider)
+                              .openExactAlarmSettings();
+                          await _refreshPermissionStatus();
+                        },
+                        onTapBattery: () async {
+                          await ref
+                              .read(backgroundPermissionBridgeProvider)
+                              .requestIgnoreBatteryOptimizations();
+                          await _refreshPermissionStatus();
+                        },
+                        onOpenAppDetails: () async {
+                          await ref
+                              .read(backgroundPermissionBridgeProvider)
+                              .openAppDetailsSettings();
+                        },
+                        onToggleStartupSelfCheck: (enabled) async {
+                          HapticFeedback.selectionClick();
+                          await ref
+                              .read(appSettingsProvider.notifier)
+                              .setBackgroundPermissionPromptDismissedForever(
+                                settings,
+                                !enabled,
+                              );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
                 _SectionLabel(title: '提醒与备份', colors: colors),
                 const SizedBox(height: 8),
                 GlassCard(
@@ -672,7 +771,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           Text('IronLog', style: AppTypography.cardTitle),
                           const Spacer(),
                           Text(
-                            'v2.1.0',
+                            'v2.1.1',
                             style: AppTypography.tabularNumbers(
                               AppTypography.caption.copyWith(
                                 color: colors.textSecondary,
@@ -723,11 +822,217 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     ],
                   ),
                 ),
-              ])),
+              ]),
+            ),
             ),
           ),
         ],
       ),
+      ),
+    );
+  }
+}
+
+class _BackgroundPermissionsCard extends StatelessWidget {
+  const _BackgroundPermissionsCard({
+    super.key,
+    required this.status,
+    required this.startupSelfCheckEnabled,
+    required this.colors,
+    required this.onRefresh,
+    required this.onTapNotifications,
+    required this.onTapExactAlarm,
+    required this.onTapBattery,
+    required this.onOpenAppDetails,
+    required this.onToggleStartupSelfCheck,
+  });
+
+  final BackgroundPermissionStatus status;
+  final bool startupSelfCheckEnabled;
+  final AppColors colors;
+  final VoidCallback onRefresh;
+  final VoidCallback onTapNotifications;
+  final VoidCallback onTapExactAlarm;
+  final VoidCallback onTapBattery;
+  final VoidCallback onOpenAppDetails;
+  final ValueChanged<bool> onToggleStartupSelfCheck;
+
+  @override
+  Widget build(BuildContext context) {
+    final allReady = status.allGranted;
+    final statusColor = !status.supported
+        ? colors.textSecondary
+        : (allReady ? colors.recoveryLow : colors.accent);
+    final summaryText = !status.supported
+        ? '当前平台无需 Android 后台保活授权'
+        : (allReady
+              ? '后台保活权限已全部就绪'
+              : '缺少 ${status.missingCount} 项权限，可能导致黑屏不响或倒计时停滞');
+
+    final rows =
+        <
+          ({
+            Key tileKey,
+            IconData icon,
+            String title,
+            String subtitle,
+            bool granted,
+            VoidCallback onTap,
+          })
+        >[
+          (
+            tileKey: const Key('perm-tile-notifications'),
+            icon: Icons.notifications_active_outlined,
+            title: '通知权限',
+            subtitle: status.notificationsGranted
+                ? '已开启，可显示休息计时常驻通知'
+                : '未开启 · 点击授予或前往系统通知设置',
+            granted: status.notificationsGranted,
+            onTap: onTapNotifications,
+          ),
+          (
+            tileKey: const Key('perm-tile-exact-alarm'),
+            icon: Icons.alarm_on_rounded,
+            title: '闹钟与精确提醒',
+            subtitle: status.exactAlarmGranted
+                ? '已开启，黑屏休眠时可按时唤醒播放提示音'
+                : '未开启 · 点击前往「闹钟和提醒」开启允许',
+            granted: status.exactAlarmGranted,
+            onTap: onTapExactAlarm,
+          ),
+          (
+            tileKey: const Key('perm-tile-battery'),
+            icon: Icons.battery_saver_rounded,
+            title: '电池不受限制',
+            subtitle: status.batteryOptimizationIgnored
+                ? '已加入电池优化白名单（不受限制）'
+                : '未开启 · 点击申请忽略电池优化',
+            granted: status.batteryOptimizationIgnored,
+            onTap: onTapBattery,
+          ),
+        ];
+
+    return GlassCard(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 8, 6),
+              child: Row(
+                children: [
+                  Icon(
+                    allReady
+                        ? Icons.verified_user_rounded
+                        : Icons.shield_outlined,
+                    size: 18,
+                    color: statusColor,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      summaryText,
+                      style: AppTypography.label.copyWith(
+                        color: statusColor,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '刷新权限状态',
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    onPressed: onRefresh,
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            for (var i = 0; i < rows.length; i++) ...[
+              ListTile(
+                key: rows[i].tileKey,
+                leading: Icon(rows[i].icon),
+                title: Text(rows[i].title),
+                subtitle: Text(rows[i].subtitle),
+                trailing: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: (rows[i].granted
+                            ? colors.recoveryLow
+                            : colors.accent)
+                        .withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    rows[i].granted ? '已开启' : '去设置',
+                    style: AppTypography.caption.copyWith(
+                      color: rows[i].granted
+                          ? colors.recoveryLow
+                          : colors.accent,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                onTap: rows[i].onTap,
+              ),
+              const Divider(height: 1),
+            ],
+            if (status.isSamsung) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: colors.glassTint,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: colors.cardBorder),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '三星 One UI 保活建议',
+                        style: AppTypography.label.copyWith(
+                          color: colors.accent,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '请确认「应用信息 → 电池」已设为「不受限制」，且未将 IronLog 加入设备维护中的「深度休眠应用」。',
+                        style: AppTypography.caption.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: OutlinedButton.icon(
+                          key: const Key('perm-samsung-app-details'),
+                          onPressed: onOpenAppDetails,
+                          icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                          label: const Text('打开应用信息'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const Divider(height: 1),
+            ],
+            SwitchListTile(
+              key: const Key('perm-startup-selfcheck-switch'),
+              title: const Text('启动时自动检查保活权限'),
+              subtitle: const Text('检测到缺失后台保活权限时弹窗提醒'),
+              value: startupSelfCheckEnabled,
+              onChanged: onToggleStartupSelfCheck,
+            ),
+          ],
+        ),
       ),
     );
   }

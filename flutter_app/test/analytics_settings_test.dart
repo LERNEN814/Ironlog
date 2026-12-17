@@ -657,7 +657,7 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
-      expect(find.text('v2.1.0'), findsOneWidget);
+      expect(find.text('v2.1.1'), findsOneWidget);
       expect(
         find.text('© Gym visual - https://gymvisual.com/'),
         findsOneWidget,

@@ -145,6 +145,25 @@ class AppSettingsNotifier extends AsyncNotifier<AppSettings> {
     );
   }
 
+  Future<bool> setBackgroundPermissionPromptDismissedForever(
+    AppSettings current,
+    bool dismissed,
+  ) => _save(
+    current.copyWith(backgroundPermissionPromptDismissedForever: dismissed),
+  );
+
+  Future<bool> markInitialPermissionPromptShown(
+    AppSettings current, {
+    bool dismissForever = false,
+  }) => _save(
+    current.copyWith(
+      hasCompletedInitialPermissionPrompt: true,
+      backgroundPermissionPromptDismissedForever: dismissForever
+          ? true
+          : current.backgroundPermissionPromptDismissedForever,
+    ),
+  );
+
   Future<bool> restore(AppSettings settings) => _save(settings);
 
   Future<bool> _save(AppSettings next) async {
