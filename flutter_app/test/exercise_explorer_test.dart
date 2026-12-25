@@ -140,8 +140,7 @@ void main() {
         bodyPart: 'chest',
         equipment: 'barbell',
         targetMuscleIds: const ['pectorals', 'triceps'],
-        mediaGifPath: 'assets/exercises/videos/nonexistent.gif',
-        mediaImagePath: 'assets/exercises/images/nonexistent.png',
+        mediaGifPath: 'talktofit:barbell-bench-press',
         instructionSteps: const ['双脚踩实地面，肩胛骨收紧。', '下放杠铃至下胸线后推起。'],
         createdAt: now,
         updatedAt: now,
@@ -211,39 +210,24 @@ void main() {
       // Verify ExerciseMediaStage white studio mat (0xFFFFFFFF, radius 20).
       final stageFinder = find.byType(ExerciseMediaStage);
       expect(stageFinder, findsOneWidget);
-      final whiteMatContainer = find.descendant(
-        of: stageFinder,
-        matching: find.byWidgetPredicate((widget) {
-          if (widget is Container && widget.decoration is BoxDecoration) {
-            final deco = widget.decoration! as BoxDecoration;
-            return deco.color == const Color(0xFFFFFFFF) &&
-                deco.borderRadius == BorderRadius.circular(20);
-          }
-          if (widget is DecoratedBox && widget.decoration is BoxDecoration) {
-            final deco = widget.decoration as BoxDecoration;
-            return deco.color == const Color(0xFFFFFFFF) &&
-                deco.borderRadius == BorderRadius.circular(20);
-          }
-          return false;
-        }),
-      );
-      expect(whiteMatContainer, findsWidgets);
+      final stage3dFinder = find.byKey(const Key('talktofit-3d-stage'));
+      expect(stage3dFinder, findsOneWidget);
 
-      // Verify GymVisual attribution, 1RM mini-card, and instruction steps.
+      // Verify TalktoFit attribution, 1RM mini-card, and instruction steps.
       expect(
-        find.text('© Gym visual - https://gymvisual.com/'),
+        find.text('TalktoFit 3D Exercises (MIT) · gym3d (MIT)'),
         findsOneWidget,
       );
       expect(find.text('综合推算 1RM'), findsOneWidget);
       expect(find.text('双脚踩实地面，肩胛骨收紧。'), findsOneWidget);
       expect(find.text('杠铃卧推'), findsOneWidget);
 
-      // Verify tap-to-pause / replay badge on animated ExerciseMediaStage.
+      // Verify 3D play/pause and speed controls.
       expect(find.text('暂停'), findsOneWidget);
-      await tester.tap(stageFinder);
+      await tester.tap(find.byKey(const Key('ttf-play-pause')));
       await tester.pump();
-      expect(find.text('重播'), findsOneWidget);
-      await tester.tap(stageFinder);
+      expect(find.text('播放'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('ttf-play-pause')));
       await tester.pump();
       expect(find.text('暂停'), findsOneWidget);
 

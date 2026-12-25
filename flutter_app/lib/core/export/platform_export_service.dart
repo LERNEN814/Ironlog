@@ -107,6 +107,52 @@ class PlatformExportService {
     }
   }
 
+  Future<PlatformFileSaveResult> saveImageToGallery({
+    required Uint8List bytes,
+    required String fileName,
+  }) async {
+    try {
+      final raw = await _channel.invokeMapMethod<Object?, Object?>(
+        'saveImageToGallery',
+        {'bytes': bytes, 'fileName': fileName},
+      );
+      final status = raw?['status'] as String?;
+      final savedName = raw?['fileName'] as String?;
+      final error = raw?['error'] as String?;
+      return switch (status) {
+        'saved' => PlatformFileSaveResult(
+          status: PlatformFileSaveStatus.saved,
+          fileName: savedName != null && savedName.isNotEmpty
+              ? savedName
+              : null,
+        ),
+        'cancelled' => const PlatformFileSaveResult(
+          status: PlatformFileSaveStatus.cancelled,
+        ),
+        'unavailable' => const PlatformFileSaveResult(
+          status: PlatformFileSaveStatus.unavailable,
+        ),
+        _ => PlatformFileSaveResult(
+          status: PlatformFileSaveStatus.failed,
+          errorMessage: error,
+        ),
+      };
+    } on MissingPluginException {
+      return const PlatformFileSaveResult(
+        status: PlatformFileSaveStatus.unavailable,
+      );
+    } on PlatformException catch (e) {
+      return PlatformFileSaveResult(
+        status: PlatformFileSaveStatus.failed,
+        errorMessage: e.message,
+      );
+    } on Object {
+      return const PlatformFileSaveResult(
+        status: PlatformFileSaveStatus.unavailable,
+      );
+    }
+  }
+
   Future<PlatformFilePickResult> pickTextFile({
     List<String> mimeTypes = const [
       'application/json',

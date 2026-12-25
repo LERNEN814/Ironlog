@@ -10,19 +10,38 @@ Map<String, double> aggregateMuscleScores({
   DateTime? rangeStart,
   DateTime? rangeEnd,
 }) {
-  // Date-range controls represent calendar days in local time. Normalize the
-  // optional end boundary so callers cannot accidentally exclude a session
-  // later on the selected end date.
+  // Date-range controls represent calendar days. Anchor sessions strictly to
+  // `session.startedAt` (never `endedAt` or edit time) so backfilled or edited
+  // past workouts stay bound to their real training date.
+  final normalizedStart = rangeStart == null
+      ? null
+      : rangeStart.isUtc
+      ? rangeStart
+      : DateTime(rangeStart.year, rangeStart.month, rangeStart.day);
   final normalizedEnd = rangeEnd == null
       ? null
+      : rangeEnd.isUtc
+      ? DateTime.utc(
+          rangeEnd.year,
+          rangeEnd.month,
+          rangeEnd.day,
+          23,
+          59,
+          59,
+          999,
+        )
       : DateTime(rangeEnd.year, rangeEnd.month, rangeEnd.day, 23, 59, 59, 999);
   final templateById = {
     for (final template in templates) template.id: template,
   };
   final loads = <String, double>{};
   for (final session in sessions) {
-    if (rangeStart != null && session.startedAt.isBefore(rangeStart)) continue;
-    if (normalizedEnd != null && session.startedAt.isAfter(normalizedEnd)) {
+    if (!session.isCompleted) continue;
+    final sessionTime = session.startedAt;
+    if (normalizedStart != null && sessionTime.isBefore(normalizedStart)) {
+      continue;
+    }
+    if (normalizedEnd != null && sessionTime.isAfter(normalizedEnd)) {
       continue;
     }
     final sets = session.sets.where((set) => set.completed);

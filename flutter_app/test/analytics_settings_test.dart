@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -102,6 +103,10 @@ class _FakePlatformExportService extends PlatformExportService {
   String? lastSavedContent;
   String? lastSavedMimeType;
 
+  int gallerySaveCallCount = 0;
+  String? lastGalleryFileName;
+  Uint8List? lastGalleryBytes;
+
   int pickCallCount = 0;
 
   @override
@@ -126,6 +131,17 @@ class _FakePlatformExportService extends PlatformExportService {
     lastSavedFileName = fileName;
     lastSavedContent = content;
     lastSavedMimeType = mimeType;
+    return _nextSaveResult;
+  }
+
+  @override
+  Future<PlatformFileSaveResult> saveImageToGallery({
+    required Uint8List bytes,
+    required String fileName,
+  }) async {
+    gallerySaveCallCount += 1;
+    lastGalleryFileName = fileName;
+    lastGalleryBytes = bytes;
     return _nextSaveResult;
   }
 
@@ -652,14 +668,14 @@ void main() {
 
       // About attribution and version
       await tester.scrollUntilVisible(
-        find.text('© Gym visual - https://gymvisual.com/'),
+        find.text('TalktoFit 3D (MIT) · gym3d (MIT) · Neon Motion UI (MIT)'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
-      expect(find.text('v2.1.1'), findsOneWidget);
+      expect(find.text('v2.2.0'), findsOneWidget);
       expect(
-        find.text('© Gym visual - https://gymvisual.com/'),
+        find.text('TalktoFit 3D (MIT) · gym3d (MIT) · Neon Motion UI (MIT)'),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);

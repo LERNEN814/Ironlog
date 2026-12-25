@@ -1,75 +1,107 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/models/exercise_template.dart';
+import '../../../core/providers/settings_providers.dart';
+import '../../../core/settings/app_settings.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_typography.dart';
+import '../../heatmap/domain/ironlog_muscle_mapping.dart';
+import '../../heatmap/presentation/gymmane/body_art.dart';
+import '../../heatmap/presentation/gymmane/body_map.dart';
+import '../data/exercise_catalog.dart';
+import '../data/exercise_dataset_loader.dart';
+import 'talktofit_player_widget.dart';
 
-/// Studio-framed white-mat media stage for GymVisual 180x180 white-background
-/// GIFs and static thumbnails.
-///
-/// Renders a pure white (`#FFFFFF`) rounded card mat with subtle theme-aware
-/// borders and gentle inner padding so white-background exercise animations
-/// look intentional and crisp in both light and dark themes.
-class ExerciseMediaStage extends StatefulWidget {
+/// Unified exercise visual stage:
+/// - List / compact cards (`animate == false`): renders the pre-rendered 3D
+///   keyframe WebP screenshot (`assets/exercises/thumbs/<clipId>.webp`) so users
+///   instantly recognize the movement pattern at a glance, falling back cleanly
+///   to [BodyZoneArt] / dumbbell icon for custom user exercises without a 3D clip.
+/// - Detail view (`animate == true`): renders the interactive OpenGL ES 3
+///   [TalktoFitPlayerWidget] when a 3D clip exists.
+class ExerciseMediaStage extends ConsumerWidget {
   const ExerciseMediaStage({
     super.key,
     required this.exercise,
     this.animate = false,
     this.size = 180,
+    this.show3dBadge = true,
   });
 
   final ExerciseTemplate exercise;
   final bool animate;
   final double size;
+  final bool show3dBadge;
 
   @override
-  State<ExerciseMediaStage> createState() => _ExerciseMediaStageState();
-}
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings =
+        ref.watch(appSettingsProvider).valueOrNull ?? AppSettings.defaults;
+    final clipId = extractTalktoFitClipId(
+      exercise,
+      legacyAliases: legacyExerciseAliases,
+    );
 
-class _ExerciseMediaStageState extends State<ExerciseMediaStage> {
-  bool _isPaused = false;
-
-  @override
-  void didUpdateWidget(covariant ExerciseMediaStage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.exercise.id != widget.exercise.id ||
-        oldWidget.animate != widget.animate) {
-      _isPaused = false;
+    if (animate && clipId != null) {
+      final meta = talktofitExerciseMetaByClipId[clipId];
+      return TalktoFitPlayerWidget(
+        exercise: exercise,
+        clipId: clipId,
+        initialSex: settings.bodyArtSex,
+        heatmapTone: settings.heatmapTone,
+        mistakes: meta?.mistakes ?? const <TalktoFitMistake>[],
+        height: size < 220 ? 240 : size,
+      );
     }
-  }
 
-  @override
-  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final gifPath = _nonEmptyPath(widget.exercise.mediaGifPath);
-    final imagePath = _nonEmptyPath(widget.exercise.mediaImagePath);
-    final canToggleGif = widget.animate && gifPath != null;
-    final activePath = canToggleGif && !_isPaused ? gifPath : imagePath;
-    final radius = BorderRadius.circular(20);
-    final innerPadding = widget.size >= 120 ? 10.0 : 4.0;
+    final thumbPath = talktofitThumbAssetPath(
+      exercise,
+      legacyAliases: legacyExerciseAliases,
+    );
+    final mapped = mapExerciseTargetMuscles(exercise.targetMuscleIds);
+    final hasMuscles =
+        mapped.primary.isNotEmpty || mapped.secondary.isNotEmpty;
+    final radius = BorderRadius.circular(size >= 120 ? 20 : 14);
+    final compact = size < 100;
 
-    final stage = Container(
-      width: widget.size,
-      height: widget.size,
+    Widget buildFallback() => Center(
+      child: Padding(
+        padding: EdgeInsets.all(compact ? 4 : 10),
+        child: hasMuscles
+            ? FittedBox(
+                fit: BoxFit.contain,
+                child: BodyZoneArt(
+                  muscles: mapped.primary,
+                  secondaryMuscles: mapped.secondary,
+                  height: size * 0.86,
+                  tone: settings.heatmapTone,
+                  art: bodyArtFor(settings.bodyArtSex),
+                ),
+              )
+            : Icon(
+                Icons.fitness_center_rounded,
+                size: compact ? 22 : 42,
+                color: colors.accent.withValues(alpha: 0.72),
+              ),
+      ),
+    );
+
+    return Container(
+      width: size,
+      height: size,
       decoration: BoxDecoration(
-        color: const Color(0xFFFFFFFF),
+        color: isDark ? const Color(0xFF101724) : const Color(0xFF162033),
         borderRadius: radius,
-        border: Border.all(
-          color: isDark
-              ? const Color(0xFFE5E7EB).withValues(alpha: 0.28)
-              : const Color(0xFFE2E8F0),
-          width: isDark ? 1.5 : 1.0,
-        ),
+        border: Border.all(color: colors.cardBorder, width: 1.0),
         boxShadow: [
-          if (isDark)
-            BoxShadow(
-              color: Colors.white.withValues(alpha: 0.08),
-              blurRadius: 16,
-              spreadRadius: 1,
-            ),
           BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.30 : 0.06),
-            blurRadius: isDark ? 14 : 12,
-            offset: const Offset(0, 4),
+            color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.08),
+            blurRadius: compact ? 6 : 12,
+            offset: const Offset(0, 3),
           ),
         ],
       ),
@@ -78,99 +110,39 @@ class _ExerciseMediaStageState extends State<ExerciseMediaStage> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Padding(
-              padding: EdgeInsets.all(innerPadding),
-              child: activePath == null
-                  ? _StagePlaceholder(compact: widget.size < 100)
-                  : Image.asset(
-                      activePath,
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, _, _) =>
-                          _StagePlaceholder(compact: widget.size < 100),
-                    ),
-            ),
-            if (canToggleGif)
+            if (thumbPath != null)
+              Image.asset(
+                thumbPath,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => buildFallback(),
+              )
+            else
+              buildFallback(),
+            if (show3dBadge && clipId != null && size >= 52)
               Positioned(
-                right: 8,
-                bottom: 8,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF111827).withValues(alpha: 0.68),
-                    borderRadius: BorderRadius.circular(999),
+                right: 4,
+                bottom: 4,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 1.5,
                   ),
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: widget.size >= 140 ? 9 : 6,
-                      vertical: 4,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          _isPaused
-                              ? Icons.play_arrow_rounded
-                              : Icons.pause_rounded,
-                          size: 14,
-                          color: Colors.white,
-                        ),
-                        if (widget.size >= 140) ...[
-                          const SizedBox(width: 3),
-                          Text(
-                            _isPaused ? '重播' : '暂停',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ],
+                  decoration: BoxDecoration(
+                    color: colors.accent.withValues(alpha: 0.90),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    '3D',
+                    style: AppTypography.caption.copyWith(
+                      fontSize: compact ? 8.5 : 10,
+                      height: 1.1,
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 ),
               ),
           ],
-        ),
-      ),
-    );
-
-    if (!canToggleGif) {
-      return stage;
-    }
-
-    return Semantics(
-      button: true,
-      label: _isPaused ? '播放动作演示' : '暂停动作演示',
-      child: GestureDetector(
-        onTap: () => setState(() => _isPaused = !_isPaused),
-        child: stage,
-      ),
-    );
-  }
-
-  static String? _nonEmptyPath(String? path) {
-    final trimmed = path?.trim();
-    return trimmed != null && trimmed.isNotEmpty ? trimmed : null;
-  }
-}
-
-class _StagePlaceholder extends StatelessWidget {
-  const _StagePlaceholder({required this.compact});
-
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: const Color(0xFFF3F4F6),
-        borderRadius: BorderRadius.circular(compact ? 12 : 14),
-      ),
-      child: Center(
-        child: Icon(
-          Icons.fitness_center_rounded,
-          size: compact ? 24 : 44,
-          color: const Color(0xFF9CA3AF),
         ),
       ),
     );

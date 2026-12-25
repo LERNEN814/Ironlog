@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/ui/glass/glass_card.dart';
+import '../../core/ui/motion/chromatic_bloom_text.dart';
 import '../../core/ui/motion/entrance.dart';
 
 /// Dedicated author & project manifesto page inspired by GymMane's about
@@ -12,8 +13,8 @@ import '../../core/ui/motion/entrance.dart';
 class AboutAuthorPage extends StatelessWidget {
   const AboutAuthorPage({super.key});
 
-  static const String _repoUrl = 'https://github.com/LERNEN814/ironlog';
-  static const String _issuesUrl = 'https://github.com/LERNEN814/ironlog/issues';
+  static const String _repoUrl = 'https://github.com/LERNEN814/Ironlog';
+  static const String _issuesUrl = 'https://github.com/LERNEN814/Ironlog/issues';
 
   Future<void> _copyLink(
     BuildContext context, {
@@ -88,7 +89,12 @@ class AboutAuthorPage extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 14),
-                          Text('LERNEN814', style: AppTypography.pageTitle),
+                          ChromaticBloomText(
+                            'LERNEN814',
+                            style: AppTypography.pageTitle,
+                            showShimmerBars: true,
+                            textAlign: TextAlign.center,
+                          ),
                           const SizedBox(height: 4),
                           Text(
                             'IronLog 独立开发者 · 力量训练爱好者',
@@ -110,7 +116,7 @@ class AboutAuthorPage extends StatelessWidget {
                               ),
                             ),
                             child: Text(
-                              'IronLog v2.1.1 · 纯本地离线版',
+                              'IronLog v2.2.0 · 纯本地离线版',
                               style: AppTypography.tabularNumbers(
                                 AppTypography.label.copyWith(
                                   color: colors.accent,

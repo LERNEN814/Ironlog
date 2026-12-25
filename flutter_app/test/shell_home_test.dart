@@ -227,15 +227,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('100%'), findsOneWidget);
 
-      // Switch view between 正面 and 背面.
-      await tester.tap(find.text('背面'));
+      // Front/back toggle is removed; replaced by 负荷 / 恢复 toggle.
+      expect(find.text('正面'), findsNothing);
+      expect(find.text('背面'), findsNothing);
+      expect(find.byKey(const Key('heatmap-mode-toggle')), findsOneWidget);
+
+      await tester.tap(find.text('恢复'));
       await tester.pumpAndSettle();
-      expect(
-        tester.widget<MuscleHeatmap>(find.byType(MuscleHeatmap)).activeView,
-        MuscleView.back,
-      );
-      await tester.tap(find.text('正面'));
+      expect(find.text('肌肉恢复进度'), findsOneWidget);
+      expect(find.byKey(const Key('home-body-recovery-map')), findsOneWidget);
+      expect(find.textContaining('整体恢复'), findsOneWidget);
+
+      await tester.tap(find.text('负荷'));
       await tester.pumpAndSettle();
+      expect(find.text('肌肉负荷热力图'), findsOneWidget);
 
       // Jump directly to exercises filtered by pectorals.
       await tester.tap(find.text('去练该部位动作'));

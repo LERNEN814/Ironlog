@@ -18,6 +18,7 @@ import '../../../core/theme/app_typography.dart';
 import '../../../core/ui/glass/glass_card.dart';
 import '../../../core/ui/glass/glass_sheet.dart';
 import '../../../core/ui/motion/entrance.dart';
+import '../../../core/ui/motion/glide_option_selector.dart';
 import '../../../core/ui/motion/rolling_text.dart';
 import '../../exercises/data/exercise_dataset_loader.dart';
 import '../../exercises/domain/exercise_search.dart';
@@ -113,12 +114,15 @@ class _OneRmSectionState extends ConsumerState<OneRmSection> {
       for (final set in session.sets) {
         final id = set.exerciseId.trim();
         if (id.isNotEmpty && !catalogById.containsKey(id)) {
-          catalogById[id] = ExerciseTemplate(
-            id: id,
-            name: id,
-            createdAt: now,
-            updatedAt: now,
-          );
+          final alias = legacyExerciseAliases[id];
+          catalogById[id] =
+              alias?.toFallbackTemplate() ??
+              ExerciseTemplate(
+                id: id,
+                name: id,
+                createdAt: now,
+                updatedAt: now,
+              );
         }
       }
     }
@@ -556,21 +560,23 @@ class _CustomOneRmWindowSheetState extends State<_CustomOneRmWindowSheet> {
         children: [
           Text('自定义 1RM 时间范围', style: AppTypography.sectionTitle),
           const SizedBox(height: 12),
-          SegmentedButton<_CustomRangeUnit>(
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment<_CustomRangeUnit>(
+          GlideOptionSelector<_CustomRangeUnit>(
+            height: 38,
+            outerRadius: 20,
+            inset: 3,
+            options: const [
+              GlideOption<_CustomRangeUnit>(
                 value: _CustomRangeUnit.months,
-                label: Text('按月'),
+                label: '按月',
               ),
-              ButtonSegment<_CustomRangeUnit>(
+              GlideOption<_CustomRangeUnit>(
                 value: _CustomRangeUnit.years,
-                label: Text('按年'),
+                label: '按年',
               ),
             ],
-            selected: <_CustomRangeUnit>{_unit},
-            onSelectionChanged: (sel) => setState(() {
-              _unit = sel.first;
+            selected: _unit,
+            onChanged: (next) => setState(() {
+              _unit = next;
               _errorText = null;
             }),
           ),
@@ -703,18 +709,20 @@ class _OneRmHeroCard extends StatelessWidget {
               ),
               if (!sameSession) ...[
                 const SizedBox(width: 8),
-                SegmentedButton<bool>(
-                  showSelectedIcon: false,
-                  style: const ButtonStyle(
-                    visualDensity: VisualDensity.compact,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                SizedBox(
+                  width: 118,
+                  child: GlideOptionSelector<bool>(
+                    height: 34,
+                    outerRadius: 18,
+                    inset: 3,
+                    compact: true,
+                    options: const [
+                      GlideOption<bool>(value: false, label: '巅峰'),
+                      GlideOption<bool>(value: true, label: '最近'),
+                    ],
+                    selected: showLatest,
+                    onChanged: onToggleSession,
                   ),
-                  segments: const [
-                    ButtonSegment<bool>(value: false, label: Text('巅峰')),
-                    ButtonSegment<bool>(value: true, label: Text('最近')),
-                  ],
-                  selected: <bool>{showLatest},
-                  onSelectionChanged: (sel) => onToggleSession(sel.first),
                 ),
               ],
             ],

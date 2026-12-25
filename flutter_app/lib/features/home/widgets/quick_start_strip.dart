@@ -189,6 +189,10 @@ class _FreeWorkoutCta extends StatelessWidget {
 
     return PressableScale(
       haptic: true,
+      heavyHaptic: true,
+      accentGlow: true,
+      glowColor: Colors.white,
+      glowBorderRadius: BorderRadius.circular(24),
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),

@@ -2,6 +2,8 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/models/exercise_template.dart';
+import '../data/exercise_catalog.dart';
+import '../data/exercise_dataset_loader.dart';
 
 /// Uses the bundled still image for catalog scrolling. The GIF remains
 /// available on the active workout page, while thumbnails keep the 1324-item
@@ -20,15 +22,20 @@ class ExerciseMediaThumbnail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final thumbPath = talktofitThumbAssetPath(
+      exercise,
+      legacyAliases: legacyExerciseAliases,
+    );
     final gifPath = exercise.mediaGifPath;
     final imagePath = exercise.mediaImagePath;
-    final mediaPath = animate && gifPath?.trim().isNotEmpty == true
-        ? gifPath
-        : imagePath?.trim().isNotEmpty == true
-        ? imagePath
-        : gifPath?.trim().isNotEmpty == true
-        ? gifPath
-        : null;
+    final mediaPath = thumbPath ??
+        (animate &&
+                gifPath?.trim().isNotEmpty == true &&
+                !gifPath!.trim().startsWith('talktofit:')
+            ? gifPath
+            : imagePath?.trim().isNotEmpty == true
+            ? imagePath
+            : null);
     if (mediaPath == null) {
       return const _FallbackThumbnail();
     }

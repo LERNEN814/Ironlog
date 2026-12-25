@@ -143,9 +143,10 @@ Future<void> resumePausedWorkoutFlow(
 ) async {
   final catalog = await loadWorkoutExerciseCatalog(ref);
   if (!context.mounted) return;
-  final byId = <String, ExerciseTemplate>{
-    for (final exercise in catalog.all) exercise.id: exercise,
-  };
+  final byId = buildExerciseLookup(
+    datasetTemplates: catalog.all,
+    savedTemplates: catalog.library,
+  );
   final exercises = resolveSessionRoutineExercises(session, byId);
   if (exercises.isEmpty) return;
   await Navigator.of(context).push<void>(
@@ -168,9 +169,10 @@ Future<void> editWorkoutSessionFlow(
 ) async {
   final catalog = await loadWorkoutExerciseCatalog(ref);
   if (!context.mounted) return;
-  final byId = <String, ExerciseTemplate>{
-    for (final exercise in catalog.all) exercise.id: exercise,
-  };
+  final byId = buildExerciseLookup(
+    datasetTemplates: catalog.all,
+    savedTemplates: catalog.library,
+  );
   final exercises = resolveSessionRoutineExercises(session, byId);
   if (exercises.isEmpty) return;
   await Navigator.of(context).push<void>(
@@ -181,6 +183,56 @@ Future<void> editWorkoutSessionFlow(
         existingSession: session,
         sessionTitle: '修改训练记录',
         editOnly: true,
+      ),
+    ),
+  );
+}
+
+/// Opens [WorkoutSetupPage] to pick exercises and launches [ActiveWorkoutPage]
+/// in backfill mode anchored to [day] (no live rest timers).
+Future<void> backfillWorkoutForDateFlow(
+  BuildContext context,
+  WidgetRef ref,
+  DateTime day,
+) async {
+  final catalog = await loadWorkoutExerciseCatalog(ref);
+  if (!context.mounted) return;
+  final dateLabel = '${day.month}月${day.day}日';
+  final selected = await Navigator.of(context)
+      .push<List<WorkoutRoutineExercise>>(
+        SpringPageRoute<List<WorkoutRoutineExercise>>(
+          builder: (_) => WorkoutSetupPage(
+            availableExercises: catalog.all,
+            libraryExercises: catalog.library,
+            title: '补记 $dateLabel 训练',
+            confirmLabelBuilder: (count) => '进入补记 ($count 个动作)',
+            onRemoveLibraryExercise: (exercise) => ref
+                .read(exerciseTemplatesProvider.notifier)
+                .delete(exercise.id),
+          ),
+        ),
+      );
+  if (selected == null || selected.isEmpty || !context.mounted) return;
+  await persistWorkoutExerciseSnapshots(ref, selected);
+  if (!context.mounted) return;
+  final now = DateTime.now();
+  final isToday =
+      day.year == now.year && day.month == now.month && day.day == now.day;
+  final DateTime anchorLocal;
+  if (isToday) {
+    final dayStart = DateTime(day.year, day.month, day.day);
+    final candidate = now.subtract(const Duration(minutes: 45));
+    anchorLocal = candidate.isBefore(dayStart) ? dayStart : candidate;
+  } else {
+    anchorLocal = DateTime(day.year, day.month, day.day, 18, 0);
+  }
+  await Navigator.of(context).push<void>(
+    SpringPageRoute<void>(
+      builder: (_) => ActiveWorkoutPage(
+        exercises: selected,
+        sessionTitle: '补记 $dateLabel',
+        editOnly: true,
+        initialStartedAt: anchorLocal,
       ),
     ),
   );

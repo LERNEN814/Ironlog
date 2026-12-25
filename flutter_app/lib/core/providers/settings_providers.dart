@@ -47,6 +47,9 @@ class AppSettingsNotifier extends AsyncNotifier<AppSettings> {
   Future<bool> setHeatmapTone(AppSettings current, String tone) async =>
       _save(current.copyWith(heatmapTone: tone));
 
+  Future<bool> setRecoverySpeed(AppSettings current, int speed) async =>
+      _save(current.copyWith(recoverySpeed: speed.clamp(0, 2)));
+
   Future<bool> setDefaultTemplate(AppSettings current, String? id) async =>
       _save(
         id == null

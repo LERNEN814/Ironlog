@@ -17,11 +17,12 @@ import '../../analytics/domain/one_rm_calculator.dart';
 import '../../heatmap/domain/ironlog_muscle_mapping.dart';
 import '../../heatmap/presentation/gymmane/body_art.dart';
 import '../../heatmap/presentation/gymmane/body_map.dart';
+import '../data/exercise_catalog.dart';
+import '../data/exercise_dataset_loader.dart';
 import 'exercise_localization.dart';
 import 'exercise_media_stage.dart';
 
-const String _defaultGymVisualAttribution =
-    '© Gym visual - https://gymvisual.com/';
+const String _defaultMediaAttribution = talktofitAttribution;
 const double _kgToLb = 2.2046226218;
 
 /// Presents the Liquid Glass detail sheet for [exercise], featuring a white
@@ -68,7 +69,13 @@ class _ExerciseDetailSheetBody extends ConsumerWidget {
         : null;
     final attribution = exercise.attribution?.trim().isNotEmpty == true
         ? exercise.attribution!.trim()
-        : _defaultGymVisualAttribution;
+        : _defaultMediaAttribution;
+    final has3dClip =
+        extractTalktoFitClipId(
+          exercise,
+          legacyAliases: legacyExerciseAliases,
+        ) !=
+        null;
 
     final oneRmSummary = OneRmCalculator.summarizeExercise(
       sessions,
@@ -132,13 +139,20 @@ class _ExerciseDetailSheetBody extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 12),
-            Center(
-              child: ExerciseMediaStage(
+            if (has3dClip)
+              ExerciseMediaStage(
                 exercise: exercise,
                 animate: true,
-                size: 220,
+                size: 276,
+              )
+            else
+              Center(
+                child: ExerciseMediaStage(
+                  exercise: exercise,
+                  animate: true,
+                  size: 220,
+                ),
               ),
-            ),
             const SizedBox(height: 14),
             Wrap(
               spacing: 8,
@@ -203,46 +217,48 @@ class _ExerciseDetailSheetBody extends ConsumerWidget {
               summary: oneRmSummary,
               weightUnit: settings.weightUnit,
             ),
-            const SizedBox(height: 16),
-            Text('动作说明', style: AppTypography.cardTitle),
-            const SizedBox(height: 8),
-            if (exercise.instructionSteps.isEmpty)
-              Text(
-                '暂无动作说明',
-                style: AppTypography.body.copyWith(color: colors.textSecondary),
-              )
-            else
-              for (var i = 0; i < exercise.instructionSteps.length; i++)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 22,
-                        height: 22,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: colors.accent.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          '${i + 1}',
-                          style: AppTypography.tabularNumbers(
-                            AppTypography.label.copyWith(color: colors.accent),
+            if (exercise.instructionSteps.isNotEmpty || !has3dClip) ...[
+              const SizedBox(height: 16),
+              Text('动作说明', style: AppTypography.cardTitle),
+              const SizedBox(height: 8),
+              if (exercise.instructionSteps.isEmpty)
+                Text(
+                  '暂无动作说明',
+                  style: AppTypography.body.copyWith(color: colors.textSecondary),
+                )
+              else
+                for (var i = 0; i < exercise.instructionSteps.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 22,
+                          height: 22,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: colors.accent.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '${i + 1}',
+                            style: AppTypography.tabularNumbers(
+                              AppTypography.label.copyWith(color: colors.accent),
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          exercise.instructionSteps[i],
-                          style: AppTypography.body,
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            exercise.instructionSteps[i],
+                            style: AppTypography.body,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
+            ],
             if (onAddToWorkout != null) ...[
               const SizedBox(height: 14),
               FilledButton.icon(

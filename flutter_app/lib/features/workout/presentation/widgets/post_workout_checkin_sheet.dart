@@ -8,6 +8,8 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/ui/glass/glass_card.dart';
 import '../../../../core/ui/glass/glass_sheet.dart';
+import '../../../../core/ui/motion/chromatic_bloom_text.dart';
+import '../../../../core/ui/motion/iron_haptics.dart';
 import '../../../../core/ui/motion/pressable_scale.dart';
 import '../../../analytics/domain/personal_records.dart';
 import '../../../exercises/presentation/exercise_localization.dart';
@@ -162,7 +164,19 @@ class _PostWorkoutCheckinSheetState extends State<PostWorkoutCheckinSheet> {
       );
 
       if (!mounted) return;
-      HapticFeedback.heavyImpact();
+      final weightPrs = detectNewWeightPrs(
+        session: saved,
+        priorSessions: widget.priorSessions,
+      );
+      final oneRmPrs = detectNewOneRmPrs(
+        session: saved,
+        priorSessions: widget.priorSessions,
+      );
+      if (weightPrs.isNotEmpty || oneRmPrs.isNotEmpty) {
+        IronHaptics.prBreakthrough();
+      } else {
+        IronHaptics.commit();
+      }
       setState(() {
         _saving = false;
         _savedSession = saved;
@@ -388,7 +402,10 @@ class _PostWorkoutCheckinSheetState extends State<PostWorkoutCheckinSheet> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('训练已完成', style: AppTypography.sectionTitle),
+                          ChromaticBloomText(
+                            '训练已完成',
+                            style: AppTypography.sectionTitle,
+                          ),
                           Text(
                             '已安全写入本地训练日志',
                             style: AppTypography.caption.copyWith(
@@ -478,7 +495,12 @@ class _PostWorkoutCheckinSheetState extends State<PostWorkoutCheckinSheet> {
                 ],
                 if (prExerciseIds.isNotEmpty) ...[
                   const SizedBox(height: 14),
-                  Text('新个人纪录 (PR)', style: AppTypography.cardTitle),
+                  ChromaticBloomText(
+                    '新个人纪录 (PR)',
+                    style: AppTypography.cardTitle,
+                    accentColor: colors.recoveryMid,
+                    showShimmerBars: true,
+                  ),
                   const SizedBox(height: 8),
                   for (final id in prExerciseIds)
                     Padding(

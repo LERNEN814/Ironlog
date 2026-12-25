@@ -5,12 +5,19 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlarmManager
 import android.content.ActivityNotFoundException
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.PowerManager
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.core.app.ActivityCompat
@@ -28,6 +35,7 @@ class MainActivity : FlutterActivity() {
     private val exportChannel = "ironlog/export"
     private val audioChannel = "ironlog/audio"
     private val permissionsChannel = "ironlog/permissions"
+    private val hapticsChannel = "ironlog/haptics"
 
     private val reqCreateDocument = 4101
     private val reqOpenDocument = 4102
@@ -41,6 +49,10 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            TalktoFitPlayerViewFactory.VIEW_TYPE,
+            TalktoFitPlayerViewFactory(flutterEngine.dartExecutor.binaryMessenger),
+        )
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, storageChannel)
             .setMethodCallHandler { call, result ->
                 if (call.method == "getApplicationStoragePath") {
@@ -162,6 +174,23 @@ class MainActivity : FlutterActivity() {
                             )
                         }
                     }
+                    "saveImageToGallery" -> {
+                        val bytes = call.argument<ByteArray>("bytes")
+                        val fileName = call.argument<String>("fileName")
+                            ?.trim()
+                            ?.ifEmpty { "ironlog-workout.png" }
+                            ?: "ironlog-workout.png"
+                        if (bytes == null || bytes.isEmpty()) {
+                            result.success(
+                                mapOf(
+                                    "status" to "failed",
+                                    "error" to "图片数据为空",
+                                ),
+                            )
+                            return@setMethodCallHandler
+                        }
+                        result.success(saveImageToSystemGallery(bytes, fileName))
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -225,6 +254,16 @@ class MainActivity : FlutterActivity() {
                         result.success(openAppDetailsSettingsScreen())
                     }
                     else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, hapticsChannel)
+            .setMethodCallHandler { call, result ->
+                if (call.method == "play") {
+                    val type = call.argument<String>("type") ?: "lightClick"
+                    result.success(playHapticWaveform(type))
+                } else {
+                    result.notImplemented()
                 }
             }
     }
@@ -462,6 +501,63 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun saveImageToSystemGallery(
+        bytes: ByteArray,
+        fileName: String,
+    ): Map<String, Any> {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(
+                        MediaStore.Images.Media.RELATIVE_PATH,
+                        "${Environment.DIRECTORY_PICTURES}/IronLog",
+                    )
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+                val uri = contentResolver.insert(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    values,
+                ) ?: throw IllegalStateException("无法创建相册图片记录")
+                try {
+                    val out = contentResolver.openOutputStream(uri)
+                        ?: throw IllegalStateException("无法打开相册图片写入流")
+                    out.use { it.write(bytes) }
+                    values.clear()
+                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    contentResolver.update(uri, values, null, null)
+                } catch (e: Exception) {
+                    contentResolver.delete(uri, null, null)
+                    throw e
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val picturesDir = File(
+                    Environment.getExternalStoragePublicDirectory(
+                        Environment.DIRECTORY_PICTURES,
+                    ),
+                    "IronLog",
+                )
+                picturesDir.mkdirs()
+                val targetFile = File(picturesDir, fileName)
+                targetFile.writeBytes(bytes)
+                MediaScannerConnection.scanFile(
+                    applicationContext,
+                    arrayOf(targetFile.absolutePath),
+                    arrayOf("image/png"),
+                    null,
+                )
+            }
+            mapOf("status" to "saved", "fileName" to fileName)
+        } catch (e: Exception) {
+            mapOf(
+                "status" to "failed",
+                "error" to (e.message ?: "保存到相册失败"),
+            )
+        }
+    }
+
     private fun resolveDisplayName(uri: Uri): String? {
         return try {
             contentResolver.query(
@@ -480,6 +576,102 @@ class MainActivity : FlutterActivity() {
             }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun playHapticWaveform(type: String): Boolean {
+        return try {
+            val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val manager = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                manager?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            if (vibrator == null || !vibrator.hasVibrator()) return false
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val hasAmp = vibrator.hasAmplitudeControl()
+                val effect = when (type) {
+                    "selection" -> VibrationEffect.createOneShot(
+                        12L,
+                        if (hasAmp) 62 else VibrationEffect.DEFAULT_AMPLITUDE,
+                    )
+                    "pressStart" -> VibrationEffect.createOneShot(
+                        16L,
+                        if (hasAmp) 82 else VibrationEffect.DEFAULT_AMPLITUDE,
+                    )
+                    "heavyPressStart" -> VibrationEffect.createOneShot(
+                        18L,
+                        if (hasAmp) 118 else VibrationEffect.DEFAULT_AMPLITUDE,
+                    )
+                    "releaseAfterPress" -> {
+                        val timings = longArrayOf(0, 28, 34, 42, 52, 64, 78, 92)
+                        val amps = intArrayOf(0, 128, 110, 92, 72, 54, 36, 20)
+                        if (hasAmp) {
+                            VibrationEffect.createWaveform(timings, amps, -1)
+                        } else {
+                            VibrationEffect.createOneShot(24L, VibrationEffect.DEFAULT_AMPLITUDE)
+                        }
+                    }
+                    "commit" -> {
+                        val timings = longArrayOf(0, 22, 28, 16)
+                        val amps = intArrayOf(0, 158, 0, 96)
+                        if (hasAmp) {
+                            VibrationEffect.createWaveform(timings, amps, -1)
+                        } else {
+                            VibrationEffect.createWaveform(timings, -1)
+                        }
+                    }
+                    "prBreakthrough" -> {
+                        val timings = longArrayOf(0, 20, 28, 22, 28, 32)
+                        val amps = intArrayOf(0, 130, 0, 180, 0, 230)
+                        if (hasAmp) {
+                            VibrationEffect.createWaveform(timings, amps, -1)
+                        } else {
+                            VibrationEffect.createWaveform(timings, -1)
+                        }
+                    }
+                    "dodge" -> {
+                        val timings = longArrayOf(0, 8, 26, 7)
+                        val amps = intArrayOf(0, 48, 0, 28)
+                        if (hasAmp) {
+                            VibrationEffect.createWaveform(timings, amps, -1)
+                        } else {
+                            VibrationEffect.createOneShot(10L, VibrationEffect.DEFAULT_AMPLITUDE)
+                        }
+                    }
+                    "dodgeReturn" -> {
+                        val timings = longArrayOf(0, 16, 30, 11)
+                        val amps = intArrayOf(0, 112, 0, 66)
+                        if (hasAmp) {
+                            VibrationEffect.createWaveform(timings, amps, -1)
+                        } else {
+                            VibrationEffect.createOneShot(16L, VibrationEffect.DEFAULT_AMPLITUDE)
+                        }
+                    }
+                    "error" -> {
+                        val timings = longArrayOf(0, 24, 32, 24)
+                        val amps = intArrayOf(0, 150, 0, 150)
+                        if (hasAmp) {
+                            VibrationEffect.createWaveform(timings, amps, -1)
+                        } else {
+                            VibrationEffect.createWaveform(timings, -1)
+                        }
+                    }
+                    else -> VibrationEffect.createOneShot(
+                        16L,
+                        if (hasAmp) 76 else VibrationEffect.DEFAULT_AMPLITUDE,
+                    )
+                }
+                vibrator.vibrate(effect)
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(16L)
+            }
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 

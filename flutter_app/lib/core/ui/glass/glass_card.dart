@@ -21,9 +21,10 @@ class GlassCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final resolvedRadius = borderRadius ?? BorderRadius.circular(24);
     final card = IronGlassSurface(
       tier: IronGlassTier.card,
-      borderRadius: borderRadius ?? BorderRadius.circular(24),
+      borderRadius: resolvedRadius,
       padding: padding,
       child: child,
     );
@@ -32,6 +33,12 @@ class GlassCard extends StatelessWidget {
       return card;
     }
 
-    return PressableScale(onTap: onTap, child: card);
+    return PressableScale(
+      onTap: onTap,
+      pressedScale: 0.97,
+      accentGlow: true,
+      glowBorderRadius: resolvedRadius,
+      child: card,
+    );
   }
 }

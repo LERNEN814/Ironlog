@@ -1,10 +1,10 @@
 import '../../../core/models/exercise_template.dart';
 
 const exerciseDatasetCommit = '7455efae41b330c265e7cd4b78dfa848e7ce5ebd';
+const talktofitDatasetVersion = 'v2.0.0';
+const talktofitAttribution = 'TalktoFit 3D Exercises (MIT) · gym3d (MIT)';
 
-/// Categories accepted by the template editor. The upstream dataset uses
-/// body-part labels such as `back` and `chest`, so unknown labels are treated
-/// as strength exercises instead of being passed into a closed dropdown.
+/// Categories accepted by the template editor.
 const supportedExerciseCategories = <String>{'strength', 'cardio', 'mobility'};
 
 String normalizeExerciseCategory(String? value) {
@@ -14,31 +14,197 @@ String normalizeExerciseCategory(String? value) {
       : 'strength';
 }
 
-/// Maps the upstream dataset's broad labels to IronLog's stable heatmap IDs.
-/// The mapping is intentionally local so the app is independent of upstream
-/// names and can migrate labels without changing historical records.
+/// Maps upstream dataset muscle labels to IronLog's canonical heatmap IDs.
 const exerciseMuscleAliases = <String, String>{
   'pectorals': 'pectorals',
   'chest': 'pectorals',
   'delts': 'deltoids',
   'shoulders': 'deltoids',
+  'front delts': 'deltoids',
+  'side delts': 'deltoids',
+  'rear delts': 'rear_deltoids',
+  'rear_deltoids': 'rear_deltoids',
   'biceps': 'biceps',
   'triceps': 'triceps',
   'abs': 'abs',
   'waist': 'abs',
+  'core': 'abs',
+  'hip flexors': 'abs',
+  'obliques': 'obliques',
   'lats': 'lats',
   'back': 'lats',
+  'upper back': 'lats',
   'traps': 'trapezius',
   'trapezius': 'trapezius',
+  'neck': 'trapezius',
   'glutes': 'glutes',
   'quads': 'quadriceps',
   'quadriceps': 'quadriceps',
+  'adductors': 'adductors',
+  'abductors': 'abductors',
   'hamstrings': 'hamstrings',
   'calves': 'calves',
+  'tibialis': 'calves',
   'forearms': 'forearms',
   'lower back': 'lower_back',
+  'lower_back': 'lower_back',
 };
 
+/// One common form mistake bundled with a TalktoFit 3D clip.
+class TalktoFitMistake {
+  const TalktoFitMistake({
+    required this.id,
+    required this.region,
+    required this.label,
+    required this.labelZh,
+  });
+
+  factory TalktoFitMistake.fromJson(Map<String, dynamic> json) =>
+      TalktoFitMistake(
+        id: (json['id'] as String? ?? '').trim(),
+        region: (json['region'] as String? ?? '').trim(),
+        label: (json['label'] as String? ?? '').trim(),
+        labelZh:
+            (json['labelZh'] as String? ?? json['label'] as String? ?? '')
+                .trim(),
+      );
+
+  final String id;
+  final String region;
+  final String label;
+  final String labelZh;
+}
+
+/// Companion metadata for a TalktoFit 3D clip (mistakes & muscle shares).
+class TalktoFitExerciseMeta {
+  const TalktoFitExerciseMeta({
+    required this.clipId,
+    this.mistakes = const <TalktoFitMistake>[],
+  });
+
+  final String clipId;
+  final List<TalktoFitMistake> mistakes;
+}
+
+/// Preserved mapping for a historical `exercise-dataset:XXXX` ID.
+class LegacyExerciseAlias {
+  const LegacyExerciseAlias({
+    required this.legacyId,
+    required this.name,
+    required this.nameZh,
+    required this.targetMuscles,
+    this.talktofitId,
+    this.equipment,
+    this.bodyPart,
+  });
+
+  factory LegacyExerciseAlias.fromJson(
+    String legacyId,
+    Map<String, dynamic> json,
+  ) => LegacyExerciseAlias(
+    legacyId: legacyId,
+    talktofitId: (json['talktofitId'] as String?)?.trim().isNotEmpty == true
+        ? (json['talktofitId'] as String).trim()
+        : null,
+    name: (json['name'] as String? ?? legacyId).trim(),
+    nameZh: (json['nameZh'] as String? ?? json['name'] as String? ?? legacyId)
+        .trim(),
+    targetMuscles: (json['targetMuscles'] as List<dynamic>? ?? const [])
+        .whereType<String>()
+        .where((m) => m.trim().isNotEmpty)
+        .toList(growable: false),
+    equipment: (json['equipment'] as String?)?.trim(),
+    bodyPart: (json['bodyPart'] as String?)?.trim(),
+  );
+
+  final String legacyId;
+  final String? talktofitId;
+  final String name;
+  final String nameZh;
+  final List<String> targetMuscles;
+  final String? equipment;
+  final String? bodyPart;
+
+  ExerciseTemplate toFallbackTemplate() {
+    final now = DateTime.utc(2026, 1, 1);
+    return ExerciseTemplate(
+      id: legacyId,
+      name: name,
+      category: 'strength',
+      bodyPart: bodyPart,
+      equipment: equipment,
+      targetMuscleIds: targetMuscles,
+      mediaGifPath: talktofitId != null ? 'talktofit:$talktofitId' : null,
+      attribution: talktofitId != null ? talktofitAttribution : null,
+      source: 'legacy-alias',
+      createdAt: now,
+      updatedAt: now,
+    );
+  }
+}
+
+/// Extracts the TalktoFit 3D clip ID for [exercise] when available directly or
+/// via [legacyAliases].
+String? extractTalktoFitClipId(
+  ExerciseTemplate exercise, {
+  Map<String, LegacyExerciseAlias>? legacyAliases,
+}) {
+  final media = exercise.mediaGifPath?.trim();
+  if (media != null && media.startsWith('talktofit:')) {
+    final clip = media.substring('talktofit:'.length).trim();
+    if (clip.isNotEmpty) return clip;
+  }
+  if (exercise.id.startsWith('talktofit:')) {
+    final clip = exercise.id.substring('talktofit:'.length).trim();
+    if (clip.isNotEmpty) return clip;
+  }
+  final alias = legacyAliases?[exercise.id];
+  if (alias?.talktofitId != null && alias!.talktofitId!.isNotEmpty) {
+    return alias.talktofitId;
+  }
+  return null;
+}
+
+/// Returns the bundled 3D keyframe WebP thumbnail asset path for [exercise]
+/// when backed by a TalktoFit 3D clip, or `null` for unmapped custom exercises.
+String? talktofitThumbAssetPath(
+  ExerciseTemplate exercise, {
+  Map<String, LegacyExerciseAlias>? legacyAliases,
+}) {
+  final clipId = extractTalktoFitClipId(
+    exercise,
+    legacyAliases: legacyAliases,
+  );
+  if (clipId == null) return null;
+  return 'assets/exercises/thumbs/$clipId.webp';
+}
+
+/// Parses a normalized TalktoFit catalog entry from `talktofit_exercises.json`.
+ExerciseTemplate exerciseTemplateFromTalktoFit(Map<String, dynamic> record) {
+  final now = DateTime.now().toUtc();
+  final clipId = (record['id'] as String).trim();
+  final rawMuscles = (record['target_muscles'] as List<dynamic>? ?? const [])
+      .whereType<String>()
+      .map((value) => exerciseMuscleAliases[value.toLowerCase()] ?? value)
+      .where((value) => value.isNotEmpty)
+      .toSet()
+      .toList(growable: false);
+  return ExerciseTemplate(
+    id: 'talktofit:$clipId',
+    name: (record['name'] as String).trim(),
+    category: normalizeExerciseCategory(record['category'] as String?),
+    bodyPart: (record['body_part'] as String?)?.trim().toLowerCase(),
+    equipment: (record['equipment'] as String?)?.trim(),
+    targetMuscleIds: rawMuscles,
+    mediaGifPath: 'talktofit:$clipId',
+    attribution: talktofitAttribution,
+    source: 'cihataykas/talktofit-3d-exercises@$talktofitDatasetVersion',
+    createdAt: now,
+    updatedAt: now,
+  );
+}
+
+/// Legacy parser kept for backward-compatibility tests & migration tooling.
 ExerciseTemplate exerciseTemplateFromDataset(Map<String, dynamic> record) {
   final now = DateTime.now().toUtc();
   final target = (record['target'] as String?)?.toLowerCase();

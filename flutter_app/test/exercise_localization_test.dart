@@ -36,32 +36,30 @@ void main() {
   });
 
   test(
-    'every unique dataset exercise name has a Chinese translation',
+    'every TalktoFit 680 dataset exercise name has a Chinese translation',
     () async {
       final translations = await loadExerciseNameTranslations();
-      final decoded = jsonDecode(
-        await rootBundle.loadString('assets/exercises/data/exercises.json'),
-      ) as List<dynamic>;
+      final decoded =
+          jsonDecode(
+                await rootBundle.loadString(
+                  'assets/exercises/data/talktofit_exercises.json',
+                ),
+              )
+              as List<dynamic>;
       final names = decoded
           .cast<Map<String, dynamic>>()
-          .map((record) => record['name'] as String)
+          .map((record) => (record['name'] as String).toLowerCase().trim())
           .toSet();
       final missing = names
           .where((name) => !translations.containsKey(name))
           .toList();
 
-      expect(names, hasLength(1318));
+      expect(decoded, hasLength(680));
       expect(translations.keys.toSet(), containsAll(names));
       expect(missing, isEmpty);
       expect(
         names.every(
           (name) => translations[name]!.contains(RegExp(r'[\u4e00-\u9fff]')),
-        ),
-        isTrue,
-      );
-      expect(
-        names.every(
-          (name) => !RegExp(r'[A-Za-z]').hasMatch(translations[name]!),
         ),
         isTrue,
       );

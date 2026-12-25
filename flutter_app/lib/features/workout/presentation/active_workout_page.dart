@@ -19,8 +19,11 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/ui/glass/glass_card.dart';
 import '../../../core/ui/glass/glass_sheet.dart';
+import '../../../core/ui/motion/iron_haptics.dart';
+import '../../../core/ui/motion/pressable_scale.dart';
 import '../../../core/ui/motion/rest_glow.dart';
 import '../../analytics/domain/personal_records.dart';
+import '../../exercises/data/exercise_catalog.dart';
 import '../../exercises/data/exercise_dataset_loader.dart';
 import '../../exercises/domain/exercise_search.dart';
 import '../../exercises/presentation/exercise_detail_sheet.dart';
@@ -46,6 +49,7 @@ class ActiveWorkoutPage extends ConsumerStatefulWidget {
     this.existingSession,
     this.sessionTitle,
     this.editOnly = false,
+    this.initialStartedAt,
   });
 
   final List<WorkoutRoutineExercise> exercises;
@@ -53,6 +57,7 @@ class ActiveWorkoutPage extends ConsumerStatefulWidget {
   final WorkoutSession? existingSession;
   final String? sessionTitle;
   final bool editOnly;
+  final DateTime? initialStartedAt;
 
   @override
   ConsumerState<ActiveWorkoutPage> createState() => _ActiveWorkoutPageState();
@@ -77,6 +82,8 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
   var _isPausing = false;
   var _isSyncingPage = false;
 
+  bool get _isBackfill => widget.editOnly && widget.existingSession == null;
+
   @override
   void initState() {
     super.initState();
@@ -86,9 +93,21 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
 
     _sessionId =
         existing?.id ?? 'active-${DateTime.now().microsecondsSinceEpoch}';
-    _startedAt = existing?.startedAt ?? DateTime.now().toUtc();
-    _endedAt = existing?.endedAt;
-    _status = existing?.status == 'completed' ? 'completed' : 'active';
+    if (existing != null) {
+      _startedAt = existing.startedAt;
+      _endedAt = existing.endedAt;
+    } else if (widget.initialStartedAt != null) {
+      _startedAt = widget.initialStartedAt!.toUtc();
+      _endedAt = widget.initialStartedAt!
+          .add(const Duration(minutes: 45))
+          .toUtc();
+    } else {
+      _startedAt = DateTime.now().toUtc();
+      _endedAt = null;
+    }
+    _status = existing?.status == 'completed' || _isBackfill
+        ? 'completed'
+        : 'active';
     _notes = existing?.notes;
     _sleepQuality = existing?.sleepQuality;
     _energyLevel = existing?.energyLevel;
@@ -150,6 +169,7 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
                     reps: exercise.defaultReps,
                     weight: exercise.defaultWeight,
                     unit: defaultUnit,
+                    completed: _isBackfill,
                     isPerSideWeight:
                         supportsPerSideWeight(
                           exercise.exerciseSnapshot.equipment,
@@ -247,12 +267,12 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
 
     if (value) {
       if (isNewPr) {
-        HapticFeedback.heavyImpact();
+        IronHaptics.prBreakthrough();
       } else {
-        HapticFeedback.mediumImpact();
+        IronHaptics.commit();
       }
     } else {
-      HapticFeedback.selectionClick();
+      IronHaptics.selection();
     }
 
     setState(() {
@@ -312,7 +332,7 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
   }
 
   void _duplicateSet(int exerciseIndex, int setIndex) {
-    HapticFeedback.mediumImpact();
+    IronHaptics.commit();
     setState(() {
       final sets = _sets[exerciseIndex];
       final source = sets[setIndex];
@@ -380,6 +400,7 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
           reps: reference?.reps ?? _exercises[exerciseIndex].defaultReps,
           weight: reference?.weight ?? _exercises[exerciseIndex].defaultWeight,
           unit: settings.weightUnit,
+          completed: _isBackfill,
           setType: reference?.setType == SetType.warmup
               ? SetType.working
               : (reference?.setType ?? SetType.working),
@@ -461,6 +482,12 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
     _energyLevel = saved.energyLevel;
   }
 
+  bool _isSameLocalDay(DateTime a, DateTime b) {
+    final la = a.toLocal();
+    final lb = b.toLocal();
+    return la.year == lb.year && la.month == lb.month && la.day == lb.day;
+  }
+
   Future<WorkoutSession> _buildAndPersistSession({
     String? status,
     int? sleepQuality,
@@ -469,9 +496,24 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
   }) async {
     final nextStatus = status ?? _status;
     _status = nextStatus;
-    final endedAt = nextStatus == 'completed'
-        ? (_endedAt ?? DateTime.now().toUtc())
-        : null;
+    final DateTime? endedAt;
+    if (nextStatus == 'completed') {
+      final candidateEnd = _endedAt;
+      if (candidateEnd != null &&
+          !candidateEnd.isBefore(_startedAt) &&
+          candidateEnd.difference(_startedAt) <= const Duration(hours: 6)) {
+        endedAt = candidateEnd;
+      } else if (widget.editOnly ||
+          !_isSameLocalDay(_startedAt, DateTime.now())) {
+        // Keep backfilled, edited, or past-day workouts strictly anchored to
+        // their own workout date instead of stamping `DateTime.now()`.
+        endedAt = _startedAt.add(const Duration(minutes: 45));
+      } else {
+        endedAt = DateTime.now().toUtc();
+      }
+    } else {
+      endedAt = null;
+    }
     final session = WorkoutSession(
       id: _sessionId,
       startedAt: _startedAt,
@@ -521,6 +563,7 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
     if (oldIndex < 0 || targetIndex < 0 || oldIndex == targetIndex) {
       return;
     }
+    IronHaptics.dodgeReturn();
     setState(() {
       final exercise = _exercises.removeAt(oldIndex);
       final sets = _sets.removeAt(oldIndex);
@@ -793,6 +836,7 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
                 ? _prefillWeightFromHistory(historySets[i], pickedPerSide)
                 : prefillWeight,
             unit: settings.weightUnit,
+            completed: _isBackfill,
             isPerSideWeight: pickedPerSide,
           ),
       ]);
@@ -1074,13 +1118,68 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
         status: widget.existingSession?.status ?? 'completed',
       );
       if (!mounted) return;
+      IronHaptics.commit();
       ScaffoldMessenger.of(context)
         ..clearSnackBars()
-        ..showSnackBar(const SnackBar(content: Text('已保存训练修改')));
+        ..showSnackBar(
+          SnackBar(content: Text(_isBackfill ? '已补记训练记录' : '已保存训练修改')),
+        );
       _popIfPossible();
     } finally {
       _isPausing = false;
     }
+  }
+
+  Future<void> _pickSessionDate() async {
+    final currentLocal = _startedAt.toLocal();
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: DateTime(
+        currentLocal.year,
+        currentLocal.month,
+        currentLocal.day,
+      ),
+      firstDate: DateTime(2018),
+      lastDate: DateTime(now.year, now.month, now.day),
+    );
+    if (picked == null || !mounted) return;
+    final isToday =
+        picked.year == now.year &&
+        picked.month == now.month &&
+        picked.day == now.day;
+    final duration = (_endedAt != null &&
+            !_endedAt!.isBefore(_startedAt) &&
+            _endedAt!.difference(_startedAt) <= const Duration(hours: 6))
+        ? _endedAt!.difference(_startedAt)
+        : const Duration(minutes: 45);
+    final DateTime nextStartLocal;
+    if (isToday) {
+      final candidate = DateTime(
+        picked.year,
+        picked.month,
+        picked.day,
+        currentLocal.hour,
+        currentLocal.minute,
+      );
+      final maxStart = now.subtract(duration);
+      final dayStart = DateTime(picked.year, picked.month, picked.day);
+      nextStartLocal = candidate.isAfter(maxStart)
+          ? (maxStart.isBefore(dayStart) ? dayStart : maxStart)
+          : candidate;
+    } else {
+      nextStartLocal = DateTime(
+        picked.year,
+        picked.month,
+        picked.day,
+        currentLocal.hour,
+        currentLocal.minute,
+      );
+    }
+    setState(() {
+      _startedAt = nextStartLocal.toUtc();
+      _endedAt = nextStartLocal.add(duration).toUtc();
+    });
   }
 
   Future<void> _editSessionNotesAndCheckin() async {
@@ -1114,7 +1213,11 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
         const <WorkoutSession>[];
     final priorCompleted = _priorCompletedSessions(allSessions);
     final priorWeightPrs = personalRecordsByExercise(priorCompleted);
-    final titleText = widget.editOnly
+    final titleText = _isBackfill
+        ? (widget.sessionTitle?.trim().isNotEmpty == true
+              ? widget.sessionTitle!
+              : '补记训练记录')
+        : widget.editOnly
         ? '修改训练记录'
         : (widget.sessionTitle?.trim().isNotEmpty == true
               ? widget.sessionTitle!
@@ -1150,13 +1253,25 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
                 children: [
                   Text(titleText),
                   Text(
-                    widget.editOnly ? '编辑模式 · 不触发计时' : '逐组完成，动作会自动推进',
+                    _isBackfill
+                        ? '补记训练 · 不触发计时'
+                        : widget.editOnly
+                        ? '编辑模式 · 不触发计时'
+                        : '逐组完成，动作会自动推进',
                     style: const TextStyle(fontSize: 12),
                   ),
                 ],
               ),
               actions: widget.editOnly
                   ? [
+                      TextButton.icon(
+                        key: const Key('edit-workout-date-button'),
+                        onPressed: _pickSessionDate,
+                        icon: const Icon(Icons.calendar_today_rounded, size: 15),
+                        label: Text(
+                          '${_startedAt.toLocal().month}/${_startedAt.toLocal().day}',
+                        ),
+                      ),
                       TextButton.icon(
                         onPressed: _editSessionNotesAndCheckin,
                         icon: const Icon(Icons.rate_review_outlined, size: 18),
@@ -1290,6 +1405,7 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
                     ),
                   _WorkoutActionBar(
                     editOnly: widget.editOnly,
+                    isBackfill: _isBackfill,
                     onPause: widget.editOnly ? _popIfPossible : _pauseWorkout,
                     onComplete: widget.editOnly
                         ? _saveEditedSession
@@ -1572,11 +1688,19 @@ class _ExerciseThumbnail extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     final showAurora = selected || highlighted;
+    final thumbPath = talktofitThumbAssetPath(
+      template,
+      legacyAliases: legacyExerciseAliases,
+    );
+    final fallbackPath = template.mediaImagePath?.trim();
+    final resolvedAssetPath =
+        thumbPath ??
+        (fallbackPath != null && fallbackPath.isNotEmpty ? fallbackPath : null);
     final card = Container(
       height: 76,
       decoration: BoxDecoration(
-        color: showAurora
-            ? colors.cardSurface
+        color: resolvedAssetPath != null
+            ? const Color(0xFF101724)
             : colors.cardSurface,
         borderRadius: BorderRadius.circular(16),
         border: showAurora ? null : Border.all(color: colors.cardBorder),
@@ -1585,9 +1709,9 @@ class _ExerciseThumbnail extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (template.mediaGifPath != null)
+          if (resolvedAssetPath != null)
             Image.asset(
-              template.mediaGifPath!,
+              resolvedAssetPath,
               fit: BoxFit.cover,
               errorBuilder: (_, _, _) =>
                   const Icon(Icons.fitness_center_rounded),
@@ -1744,11 +1868,13 @@ class _WorkoutActionBar extends StatelessWidget {
     required this.onPause,
     required this.onComplete,
     this.editOnly = false,
+    this.isBackfill = false,
   });
 
   final VoidCallback onPause;
   final VoidCallback onComplete;
   final bool editOnly;
+  final bool isBackfill;
 
   @override
   Widget build(BuildContext context) {
@@ -1771,15 +1897,28 @@ class _WorkoutActionBar extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: FilledButton.icon(
-              onPressed: onComplete,
-              icon: const Icon(Icons.check_rounded),
-              label: Text(editOnly ? '保存修改' : '完成训练'),
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(50),
-                backgroundColor: colors.accent,
-                foregroundColor: Colors.white,
-                shape: const StadiumBorder(),
+            child: PressableScale(
+              pressedScale: 0.96,
+              haptic: true,
+              heavyHaptic: true,
+              accentGlow: true,
+              glowBorderRadius: BorderRadius.circular(999),
+              child: FilledButton.icon(
+                onPressed: onComplete,
+                icon: const Icon(Icons.check_rounded),
+                label: Text(
+                  isBackfill
+                      ? '保存补记'
+                      : editOnly
+                      ? '保存修改'
+                      : '完成训练',
+                ),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(50),
+                  backgroundColor: colors.accent,
+                  foregroundColor: Colors.white,
+                  shape: const StadiumBorder(),
+                ),
               ),
             ),
           ),

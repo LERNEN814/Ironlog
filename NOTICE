@@ -1,14 +1,19 @@
 Third-Party Notices
 ===================
 
-IronLog v2.0.0 incorporates the following third-party resources and open-source components.
+IronLog incorporates the following third-party resources and open-source components.
 Full component path details are also listed in `flutter_app/THIRD_PARTY_NOTICES.md`.
 
-1. Exercise Media Assets & Metadata
------------------------------------
-- Media attribution: © Gym visual - https://gymvisual.com/
-- Exercise dataset metadata catalog derived from `hasaneyldrm/exercises-dataset`
-  (commit `7455efae41b330c265e7cd4b78dfa848e7ce5ebd`).
+1. 3D Exercise Player, Motion Clips, Body Models & Equipment
+------------------------------------------------------------
+- TalktoFit 3D Exercises: https://github.com/cihataykas/talktofit-3d-exercises
+  License: MIT License — Copyright (c) 2026 Mustafa Cihat Aykaş
+  Includes the OpenGL ES 3 Android player (`android/app/src/main/kotlin/app/talktofit/exerciseplayer/`),
+  680 procedural 3D motion clips, male/female body rigs, and skins.
+- Gym Machines & Benches (`data/equipment/gym-*`): https://github.com/devteamdrew/gym3d
+  License: MIT License — Copyright (c) 2026 devteamdrew
+- Legacy exercise alias metadata preserves compatibility with historical logs derived from
+  `hasaneyldrm/exercises-dataset` (commit `7455efae41b330c265e7cd4b78dfa848e7ce5ebd`).
 
 2. GymMane UI Kit (Anatomical Heatmap Vectors, Edge Shader, and Motion Patterns)
 ---------------------------------------------------------------------------------
@@ -21,3 +26,12 @@ Full component path details are also listed in `flutter_app/THIRD_PARTY_NOTICES.
   - `assets/shaders/edge_fade.frag`
   - `lib/core/ui/glass/` (`glass_recede.dart`, `edge_blur.dart`, `glass_sheet.dart`, `glass_nav_bar.dart`)
   - `lib/core/ui/motion/` (`entrance.dart`, `rolling_text.dart`, `rest_glow.dart`)
+
+3. Neon Motion UI (Asymmetric Spring Physics, Concentric Segmented Pill, Fake Bloom, Haptic Waveforms)
+------------------------------------------------------------------------------------------------------
+- Upstream project: https://github.com/LERNEN814/neon-motion-ui (adapted from https://github.com/palincat/gama)
+- License: MIT License — Copyright (c) 2026 popovicialinc / LERNEN814
+- Flutter adaptations in `flutter_app/`:
+  - `lib/core/ui/motion/` (`iron_springs.dart`, `pressable_scale.dart`, `glide_option_selector.dart`,
+     `bouncy_dialog.dart`, `chromatic_bloom_text.dart`, `iron_haptics.dart`)
+  - `android/app/src/main/kotlin/com/ironlog/app/MainActivity.kt` (`ironlog/haptics` waveform envelopes)

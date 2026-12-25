@@ -771,7 +771,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                           Text('IronLog', style: AppTypography.cardTitle),
                           const Spacer(),
                           Text(
-                            'v2.1.1',
+                            'v2.2.0',
                             style: AppTypography.tabularNumbers(
                               AppTypography.caption.copyWith(
                                 color: colors.textSecondary,
@@ -791,14 +791,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                       const Divider(height: 1),
                       const SizedBox(height: 10),
                       Text(
-                        '动作媒体资源归属',
+                        '3D 动作模型与演示开源致谢',
                         style: AppTypography.label.copyWith(
                           color: colors.textSecondary,
                         ),
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '© Gym visual - https://gymvisual.com/',
+                        'TalktoFit 3D (MIT) · gym3d (MIT) · Neon Motion UI (MIT)',
                         style: AppTypography.bodyStrong.copyWith(
                           color: colors.accent,
                         ),

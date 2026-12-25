@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../core/export/platform_export_service.dart';
 import '../../../core/models/domain_enums.dart';
 import '../../../core/models/exercise_set.dart';
 import '../../../core/models/exercise_template.dart';
@@ -19,6 +20,8 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/ui/glass/glass_card.dart';
 import '../../../core/ui/glass/glass_sheet.dart';
+import '../../../core/ui/motion/bouncy_dialog.dart';
+import '../../../core/ui/motion/iron_haptics.dart';
 import '../../exercises/data/exercise_dataset_loader.dart';
 import '../../exercises/presentation/exercise_localization.dart';
 import '../../exercises/presentation/exercise_media_stage.dart';
@@ -28,6 +31,7 @@ import '../../workout/application/weight_utils.dart';
 import '../../workout/presentation/routine_name_dialog.dart';
 import '../../workout/presentation/workout_launcher.dart';
 import '../domain/workout_history_filter.dart';
+import 'workout_share_poster.dart';
 
 /// Calendar grid, multi-axis filter panel, and swipe-deletable workout history
 /// cards with sleep/energy badges and detail/edit modal sheet.
@@ -99,10 +103,10 @@ class _HistoryCalendarSectionState
         ref.watch(exerciseTemplatesProvider).valueOrNull ??
         const <ExerciseTemplate>[];
 
-    final exercisesById = <String, ExerciseTemplate>{
-      for (final exercise in dataset) exercise.id: exercise,
-      for (final exercise in savedTemplates) exercise.id: exercise,
-    };
+    final exercisesById = buildExerciseLookup(
+      datasetTemplates: dataset,
+      savedTemplates: savedTemplates,
+    );
 
     final visibleSessions = sessions
         .where((session) => !_dismissedSessionIds.contains(session.id))
@@ -577,6 +581,26 @@ class _HistoryCalendarSectionState
         sessions: daySessions,
         exercisesById: exercisesById,
         weightUnit: weightUnit,
+        onBackfillDay: () {
+          Navigator.of(sheetContext).pop();
+          if (parentContext.mounted) {
+            unawaited(backfillWorkoutForDateFlow(parentContext, ref, day));
+          }
+        },
+        onShareSession: (session) async {
+          final result = await captureAndSaveWorkoutPoster(
+            context: sheetContext,
+            ref: ref,
+            session: session,
+            exercisesById: exercisesById,
+            weightUnit: weightUnit,
+          );
+          if (sheetContext.mounted) {
+            _handleShareResultToast(sheetContext, result);
+          } else if (parentContext.mounted) {
+            _handleShareResultToast(parentContext, result);
+          }
+        },
         onEditSession: (session) {
           Navigator.of(sheetContext).pop();
           if (parentContext.mounted) {
@@ -593,7 +617,7 @@ class _HistoryCalendarSectionState
           await _pinAsRoutine(sheetContext, session, exercisesById);
         },
         onDeleteSession: (session) async {
-          final confirmed = await showDialog<bool>(
+          final confirmed = await showIronBouncyDialog<bool>(
             context: sheetContext,
             builder: (dialogContext) => AlertDialog(
               title: const Text('删除此次训练记录？'),
@@ -1180,12 +1204,14 @@ Color _dayHighlightColor(
   return colors.accent;
 }
 
-class _DayWorkoutsSheet extends StatelessWidget {
+class _DayWorkoutsSheet extends StatefulWidget {
   const _DayWorkoutsSheet({
     required this.day,
     required this.sessions,
     required this.exercisesById,
     required this.weightUnit,
+    required this.onBackfillDay,
+    required this.onShareSession,
     required this.onEditSession,
     required this.onResumeSession,
     required this.onPinAsRoutine,
@@ -1196,11 +1222,18 @@ class _DayWorkoutsSheet extends StatelessWidget {
   final List<WorkoutSession> sessions;
   final Map<String, ExerciseTemplate> exercisesById;
   final WeightUnit weightUnit;
+  final VoidCallback onBackfillDay;
+  final Future<void> Function(WorkoutSession session) onShareSession;
   final ValueChanged<WorkoutSession> onEditSession;
   final ValueChanged<WorkoutSession> onResumeSession;
   final Future<void> Function(WorkoutSession session) onPinAsRoutine;
   final Future<void> Function(WorkoutSession session) onDeleteSession;
 
+  @override
+  State<_DayWorkoutsSheet> createState() => _DayWorkoutsSheetState();
+}
+
+class _DayWorkoutsSheetState extends State<_DayWorkoutsSheet> {
   static const List<String> _weekdaysZh = <String>[
     '周一',
     '周二',
@@ -1211,11 +1244,25 @@ class _DayWorkoutsSheet extends StatelessWidget {
     '周日',
   ];
 
+  String? _sharingSessionId;
+
+  Future<void> _handleShare(WorkoutSession session) async {
+    if (_sharingSessionId != null) return;
+    setState(() => _sharingSessionId = session.id);
+    try {
+      await widget.onShareSession(session);
+    } finally {
+      if (mounted) {
+        setState(() => _sharingSessionId = null);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    final weekday = _weekdaysZh[(day.weekday - 1).clamp(0, 6)];
-    final totalVolume = sessions.fold<double>(
+    final weekday = _weekdaysZh[(widget.day.weekday - 1).clamp(0, 6)];
+    final totalVolume = widget.sessions.fold<double>(
       0,
       (sum, session) => sum + session.totalVolume,
     );
@@ -1237,14 +1284,14 @@ class _DayWorkoutsSheet extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${DateFormat('yyyy年M月d日').format(day)} · $weekday',
+                        '${DateFormat('yyyy年M月d日').format(widget.day)} · $weekday',
                         style: AppTypography.sectionTitle,
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        sessions.isEmpty
+                        widget.sessions.isEmpty
                             ? '当天无训练记录'
-                            : '${sessions.length} 次训练 · 总容量 ${formatVolumeLabel(totalVolume, weightUnit)}',
+                            : '${widget.sessions.length} 次训练 · 总容量 ${formatVolumeLabel(totalVolume, widget.weightUnit)}',
                         style: AppTypography.tabularNumbers(
                           AppTypography.caption.copyWith(
                             color: colors.textSecondary,
@@ -1254,6 +1301,13 @@ class _DayWorkoutsSheet extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (widget.sessions.isNotEmpty)
+                  TextButton.icon(
+                    key: const Key('day-sheet-backfill-button'),
+                    onPressed: widget.onBackfillDay,
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('补记'),
+                  ),
                 IconButton(
                   tooltip: '关闭',
                   onPressed: () => Navigator.of(context).pop(),
@@ -1263,9 +1317,9 @@ class _DayWorkoutsSheet extends StatelessWidget {
             ),
           ),
           const Divider(height: 1),
-          if (sessions.isEmpty)
+          if (widget.sessions.isEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 32, 24, 36),
+              padding: const EdgeInsets.fromLTRB(24, 28, 24, 34),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -1278,11 +1332,24 @@ class _DayWorkoutsSheet extends StatelessWidget {
                   Text('当天暂无训练记录', style: AppTypography.cardTitle),
                   const SizedBox(height: 4),
                   Text(
-                    '完成训练或选择其他有标记的日期即可查看动作详情。',
+                    '忘记当天记录也没关系，现在即可补记这一天的训练内容。',
                     style: AppTypography.caption.copyWith(
                       color: colors.textSecondary,
                     ),
                     textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    key: const Key('day-sheet-backfill-button'),
+                    onPressed: widget.onBackfillDay,
+                    icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+                    label: const Text('补记当日训练'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: colors.accent,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(180, 44),
+                      shape: const StadiumBorder(),
+                    ),
                   ),
                 ],
               ),
@@ -1292,23 +1359,27 @@ class _DayWorkoutsSheet extends StatelessWidget {
               child: ListView.separated(
                 shrinkWrap: true,
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                itemCount: sessions.length,
+                itemCount: widget.sessions.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 14),
                 itemBuilder: (context, index) {
-                  final session = sessions[index];
+                  final session = widget.sessions[index];
                   return _DaySessionSection(
                     session: session,
-                    exercisesById: exercisesById,
-                    weightUnit: weightUnit,
+                    exercisesById: widget.exercisesById,
+                    weightUnit: widget.weightUnit,
                     colors: colors,
-                    onEdit: () => onEditSession(session),
+                    isSharing: _sharingSessionId == session.id,
+                    onEdit: () => widget.onEditSession(session),
+                    onShare: session.isCompleted
+                        ? () => _handleShare(session)
+                        : null,
                     onResume: (session.isPaused || session.isInProgress)
-                        ? () => onResumeSession(session)
+                        ? () => widget.onResumeSession(session)
                         : null,
                     onPin: session.isCompleted
-                        ? () => onPinAsRoutine(session)
+                        ? () => widget.onPinAsRoutine(session)
                         : null,
-                    onDelete: () => onDeleteSession(session),
+                    onDelete: () => widget.onDeleteSession(session),
                   );
                 },
               ),
@@ -1327,6 +1398,8 @@ class _DaySessionSection extends StatelessWidget {
     required this.colors,
     required this.onEdit,
     required this.onDelete,
+    this.isSharing = false,
+    this.onShare,
     this.onResume,
     this.onPin,
   });
@@ -1335,8 +1408,10 @@ class _DaySessionSection extends StatelessWidget {
   final Map<String, ExerciseTemplate> exercisesById;
   final WeightUnit weightUnit;
   final AppColors colors;
+  final bool isSharing;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final VoidCallback? onShare;
   final VoidCallback? onResume;
   final VoidCallback? onPin;
 
@@ -1418,6 +1493,19 @@ class _DaySessionSection extends StatelessWidget {
               icon: const Icon(Icons.edit_outlined, size: 16),
               label: const Text('修改训练'),
             ),
+            if (onShare != null)
+              FilledButton.tonalIcon(
+                key: const Key('day-session-share-button'),
+                onPressed: isSharing ? null : onShare,
+                icon: isSharing
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.share_rounded, size: 16),
+                label: Text(isSharing ? '保存中...' : '分享'),
+              ),
             if (onPin != null)
               IconButton(
                 tooltip: '保存为分化计划',
@@ -1581,6 +1669,169 @@ class _DayExerciseSummaryCard extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+void _handleShareResultToast(
+  BuildContext context,
+  PlatformFileSaveResult result,
+) {
+  switch (result.status) {
+    case PlatformFileSaveStatus.saved:
+      IronHaptics.commit();
+      _showFloatingToast(
+        context,
+        message: '保存成功',
+        icon: Icons.check_circle_rounded,
+      );
+    case PlatformFileSaveStatus.cancelled:
+      break;
+    case PlatformFileSaveStatus.unavailable:
+      _showFloatingToast(
+        context,
+        message: '当前平台暂不支持保存到相册',
+        icon: Icons.info_outline_rounded,
+      );
+    case PlatformFileSaveStatus.failed:
+      _showFloatingToast(
+        context,
+        message: result.errorMessage?.isNotEmpty == true
+            ? '保存失败：${result.errorMessage}'
+            : '保存失败，请稍后重试',
+        icon: Icons.error_outline_rounded,
+      );
+  }
+}
+
+void _showFloatingToast(
+  BuildContext context, {
+  required String message,
+  required IconData icon,
+}) {
+  final overlay = Overlay.maybeOf(context, rootOverlay: true);
+  if (overlay == null) return;
+  late OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (_) => _FloatingToastOverlay(
+      message: message,
+      icon: icon,
+      onDismissed: () {
+        if (entry.mounted) entry.remove();
+      },
+    ),
+  );
+  overlay.insert(entry);
+}
+
+class _FloatingToastOverlay extends StatefulWidget {
+  const _FloatingToastOverlay({
+    required this.message,
+    required this.icon,
+    required this.onDismissed,
+  });
+
+  final String message;
+  final IconData icon;
+  final VoidCallback onDismissed;
+
+  @override
+  State<_FloatingToastOverlay> createState() => _FloatingToastOverlayState();
+}
+
+class _FloatingToastOverlayState extends State<_FloatingToastOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2200),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addStatusListener((status) {
+      if (status == AnimationStatus.completed) {
+        widget.onDismissed();
+      }
+    });
+    _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colors = AppColors.of(context);
+    return IgnorePointer(
+      child: SafeArea(
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 44, left: 24, right: 24),
+            child: AnimatedBuilder(
+              animation: _controller,
+              builder: (context, child) {
+                final t = _controller.value;
+                final double opacity;
+                if (t < 0.1) {
+                  opacity = (t / 0.1).clamp(0.0, 1.0);
+                } else if (t > 0.85) {
+                  opacity = ((1.0 - t) / 0.15).clamp(0.0, 1.0);
+                } else {
+                  opacity = 1.0;
+                }
+                return Opacity(opacity: opacity, child: child);
+              },
+              child: Material(
+                color: Colors.transparent,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 11,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? const Color(0xEE182030)
+                        : const Color(0xEE1C2433),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: colors.accent.withValues(alpha: 0.45),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.28),
+                        blurRadius: 16,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(widget.icon, size: 18, color: colors.accent),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          widget.message,
+                          style: AppTypography.bodyStrong.copyWith(
+                            color: Colors.white,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

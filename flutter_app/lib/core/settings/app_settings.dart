@@ -19,6 +19,7 @@ class AppSettings {
     this.exerciseWeightModes = const <String, String>{},
     this.bodyArtSex = 'male',
     this.heatmapTone = 'ember',
+    this.recoverySpeed = 1,
     this.hasCompletedInitialPermissionPrompt = false,
     this.backgroundPermissionPromptDismissedForever = false,
   });
@@ -40,6 +41,7 @@ class AppSettings {
   final Map<String, String> exerciseWeightModes;
   final String bodyArtSex;
   final String heatmapTone;
+  final int recoverySpeed;
   final bool hasCompletedInitialPermissionPrompt;
   final bool backgroundPermissionPromptDismissedForever;
 
@@ -60,6 +62,7 @@ class AppSettings {
     Map<String, String>? exerciseWeightModes,
     String? bodyArtSex,
     String? heatmapTone,
+    int? recoverySpeed,
     bool? hasCompletedInitialPermissionPrompt,
     bool? backgroundPermissionPromptDismissedForever,
   }) => AppSettings(
@@ -80,6 +83,7 @@ class AppSettings {
     exerciseWeightModes: exerciseWeightModes ?? this.exerciseWeightModes,
     bodyArtSex: _normalizeBodyArtSex(bodyArtSex ?? this.bodyArtSex),
     heatmapTone: _normalizeHeatmapTone(heatmapTone ?? this.heatmapTone),
+    recoverySpeed: (recoverySpeed ?? this.recoverySpeed).clamp(0, 2),
     hasCompletedInitialPermissionPrompt:
         hasCompletedInitialPermissionPrompt ??
         this.hasCompletedInitialPermissionPrompt,
@@ -102,6 +106,7 @@ class AppSettings {
     'exerciseWeightModes': exerciseWeightModes,
     'bodyArtSex': bodyArtSex,
     'heatmapTone': heatmapTone,
+    'recoverySpeed': recoverySpeed,
     'hasCompletedInitialPermissionPrompt': hasCompletedInitialPermissionPrompt,
     'backgroundPermissionPromptDismissedForever':
         backgroundPermissionPromptDismissedForever,
@@ -179,6 +184,9 @@ class AppSettings {
           : Map<String, String>.unmodifiable(parsedExerciseModes),
       bodyArtSex: _normalizeBodyArtSex(json['bodyArtSex']),
       heatmapTone: _normalizeHeatmapTone(json['heatmapTone']),
+      recoverySpeed: (json['recoverySpeed'] is num)
+          ? (json['recoverySpeed'] as num).toInt().clamp(0, 2)
+          : 1,
       hasCompletedInitialPermissionPrompt:
           json['hasCompletedInitialPermissionPrompt'] == true,
       backgroundPermissionPromptDismissedForever:
@@ -214,6 +222,7 @@ class AppSettings {
       _stringMapEquals(other.exerciseWeightModes, exerciseWeightModes) &&
       other.bodyArtSex == bodyArtSex &&
       other.heatmapTone == heatmapTone &&
+      other.recoverySpeed == recoverySpeed &&
       other.hasCompletedInitialPermissionPrompt ==
           hasCompletedInitialPermissionPrompt &&
       other.backgroundPermissionPromptDismissedForever ==
@@ -242,6 +251,7 @@ class AppSettings {
     ),
     bodyArtSex,
     heatmapTone,
+    recoverySpeed,
     hasCompletedInitialPermissionPrompt,
     backgroundPermissionPromptDismissedForever,
   );
