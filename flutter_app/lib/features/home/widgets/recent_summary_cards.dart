@@ -23,17 +23,21 @@ class RecentSummaryCards extends StatelessWidget {
   const RecentSummaryCards({
     super.key,
     required this.recentSessions,
+    this.unfinishedSessions = const <WorkoutSession>[],
     required this.weightMetrics,
     required this.weightUnit,
     this.onTapBodyWeight,
     this.onTapSession,
+    this.onResumeSession,
   });
 
   final List<WorkoutSession> recentSessions;
+  final List<WorkoutSession> unfinishedSessions;
   final List<BodyMetric> weightMetrics;
   final WeightUnit weightUnit;
   final VoidCallback? onTapBodyWeight;
   final ValueChanged<WorkoutSession>? onTapSession;
+  final ValueChanged<WorkoutSession>? onResumeSession;
 
   @override
   Widget build(BuildContext context) {
@@ -44,9 +48,11 @@ class RecentSummaryCards extends StatelessWidget {
       children: [
         _RecentWorkoutsCard(
           sessions: recentSessions,
+          unfinishedSessions: unfinishedSessions,
           weightUnit: weightUnit,
           colors: colors,
           onTapSession: onTapSession,
+          onResumeSession: onResumeSession,
         ),
         const SizedBox(height: 12),
         _BodyWeightSparklineCard(
@@ -63,19 +69,28 @@ class RecentSummaryCards extends StatelessWidget {
 class _RecentWorkoutsCard extends StatelessWidget {
   const _RecentWorkoutsCard({
     required this.sessions,
+    required this.unfinishedSessions,
     required this.weightUnit,
     required this.colors,
     this.onTapSession,
+    this.onResumeSession,
   });
 
   final List<WorkoutSession> sessions;
+  final List<WorkoutSession> unfinishedSessions;
   final WeightUnit weightUnit;
   final AppColors colors;
   final ValueChanged<WorkoutSession>? onTapSession;
+  final ValueChanged<WorkoutSession>? onResumeSession;
 
   @override
   Widget build(BuildContext context) {
-    final items = sessions.take(3).toList(growable: false);
+    final unfinished = unfinishedSessions.take(2).toList(growable: false);
+    final completedLimit = (3 - unfinished.length).clamp(1, 3);
+    final items = <WorkoutSession>[
+      ...unfinished,
+      ...sessions.take(completedLimit),
+    ];
 
     return GlassCard(
       padding: const EdgeInsets.all(16),
@@ -100,7 +115,7 @@ class _RecentWorkoutsCard extends StatelessWidget {
           const SizedBox(height: 12),
           if (items.isEmpty)
             Text(
-              '暂无已完成的训练记录，点击上方即可开始第一场训练。',
+              '暂无训练记录，点击上方即可开始第一场训练。',
               style: AppTypography.caption.copyWith(
                 color: colors.textSecondary,
               ),
@@ -112,9 +127,16 @@ class _RecentWorkoutsCard extends StatelessWidget {
                 session: items[index],
                 weightUnit: weightUnit,
                 colors: colors,
-                onTap: onTapSession == null
-                    ? null
-                    : () => onTapSession!(items[index]),
+                onResume: items[index].isUnfinished && onResumeSession != null
+                    ? () => onResumeSession!(items[index])
+                    : null,
+                onTap: items[index].isUnfinished
+                    ? (onResumeSession == null
+                          ? null
+                          : () => onResumeSession!(items[index]))
+                    : (onTapSession == null
+                          ? null
+                          : () => onTapSession!(items[index])),
               ),
             ],
         ],
@@ -129,16 +151,19 @@ class _RecentSessionRow extends StatelessWidget {
     required this.weightUnit,
     required this.colors,
     this.onTap,
+    this.onResume,
   });
 
   final WorkoutSession session;
   final WeightUnit weightUnit;
   final AppColors colors;
   final VoidCallback? onTap;
+  final VoidCallback? onResume;
 
   @override
   Widget build(BuildContext context) {
     final completedSets = session.sets.where((set) => set.completed).length;
+    final totalSets = session.sets.length;
     final displayVolume = _displayWeight(session.totalVolume, weightUnit);
     final dateText = DateFormat(
       'MM月dd日 · HH:mm',
@@ -147,7 +172,10 @@ class _RecentSessionRow extends StatelessWidget {
         ?.difference(session.startedAt)
         .inMinutes;
     final metaParts = <String>[
-      '$completedSets 组',
+      if (session.isUnfinished)
+        '$completedSets/$totalSets 组'
+      else
+        '$completedSets 组',
       if (durationMinutes != null && durationMinutes > 0) '$durationMinutes 分钟',
       '${displayVolume.toStringAsFixed(0)} ${weightUnit.name}',
     ];
@@ -158,7 +186,25 @@ class _RecentSessionRow extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(dateText, style: AppTypography.bodyStrong),
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      dateText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.bodyStrong,
+                    ),
+                  ),
+                  if (session.isUnfinished) ...[
+                    const SizedBox(width: 6),
+                    _MiniBadge(
+                      label: session.isInProgress ? '进行中 · 已自动保存' : '已暂停',
+                      color: colors.recoveryMid,
+                    ),
+                  ],
+                ],
+              ),
               const SizedBox(height: 3),
               Text(
                 metaParts.join(' · '),
@@ -189,7 +235,21 @@ class _RecentSessionRow extends StatelessWidget {
             ],
           ),
         ),
-        if (onTap != null)
+        if (onResume != null) ...[
+          const SizedBox(width: 8),
+          FilledButton.tonalIcon(
+            key: Key('recent-resume-${session.id}'),
+            onPressed: onResume,
+            icon: const Icon(Icons.play_arrow_rounded, size: 16),
+            label: const Text('继续训练'),
+            style: FilledButton.styleFrom(
+              backgroundColor: colors.accent.withValues(alpha: 0.16),
+              foregroundColor: colors.accent,
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            ),
+          ),
+        ] else if (onTap != null)
           Icon(Icons.chevron_right_rounded, color: colors.textSecondary),
       ],
     );

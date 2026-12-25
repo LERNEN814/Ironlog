@@ -322,7 +322,7 @@ void main() {
           tester
               .widget<MuscleHeatmap>(find.byType(MuscleHeatmap))
               .scores['pectorals'],
-          1.0,
+          greaterThan(0.0),
         );
       } finally {
         semantics.dispose();

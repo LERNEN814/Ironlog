@@ -36,6 +36,10 @@ abstract class WorkoutSession with _$WorkoutSession {
 
   bool get isInProgress => status == 'active';
 
+  /// True for both explicitly paused workouts and live sessions interrupted
+  /// by background eviction or process kill.
+  bool get isUnfinished => isPaused || isInProgress;
+
   double get totalVolume => sets
       .where((set) => set.completed)
       .fold<double>(0, (total, set) => total + set.volume);

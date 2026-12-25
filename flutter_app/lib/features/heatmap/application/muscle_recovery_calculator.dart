@@ -1,9 +1,12 @@
 import 'dart:math' as math;
 
-import '../../../core/models/exercise_set.dart';
 import '../../../core/models/exercise_template.dart';
 import '../../../core/models/workout_session.dart';
+import '../../exercises/data/exercise_catalog.dart';
 import '../domain/ironlog_muscle_mapping.dart';
+import 'muscle_stimulus_engine.dart';
+
+export 'muscle_stimulus_engine.dart' show effectiveWorkoutTimestamp;
 
 /// GymMane-faithful per-muscle baseline recovery hours (14 anatomical groups).
 const Map<String, double> kMuscleRecoveryHours = <String, double>{
@@ -26,8 +29,8 @@ const Map<String, double> kMuscleRecoveryHours = <String, double>{
 /// GymMane recovery speed multipliers: `0 = fast`, `1 = normal`, `2 = slow`.
 const List<double> kRecoverySpeedMultipliers = <double>[0.75, 1.0, 1.4];
 
-/// Effective working-set fatigue dose corresponding to `0%` recovery.
-const double kFullMuscleFatigue = 8.0;
+/// Effective multi-set stimulus dose corresponding to `0%` recovery.
+const double kFullMuscleFatigue = 8.5;
 
 /// Lookback horizon matching GymMane (`8 days`).
 const double kRecoveryLookbackHours = 24.0 * 8.0;
@@ -115,68 +118,29 @@ double _tau(String gymMuscleId, double dose, double speedMultiplier) {
       speedMultiplier;
 }
 
-double _epleyOneRm(ExerciseSet set) {
-  final weight = set.effectiveWeight;
-  if (weight <= 0 || set.reps <= 0) return 0;
-  if (set.reps == 1) return weight;
-  return weight * (1.0 + set.reps / 30.0);
-}
-
-double _setEffort(ExerciseSet set, double? topOneRm) {
-  final volume = set.reps <= 0
-      ? 1.0
-      : (0.7 + 0.03 * set.reps).clamp(0.8, 1.2);
-  final rm = _epleyOneRm(set);
-  final load = topOneRm == null || topOneRm <= 0 || rm <= 0
-      ? 1.0
-      : (0.55 + 0.5 * (rm / topOneRm)).clamp(0.6, 1.1);
-  return volume * load;
-}
-
-/// Resolves the canonical training timestamp bound to [session.startedAt]'s
-/// calendar date.
+/// Computes multi-set, relative-intensity-aware exponential-decay muscle
+/// recovery across all 14 anatomical groups.
 ///
-/// Uses [session.endedAt] only when it falls on or after [session.startedAt]
-/// and within a realistic single-session window (<= 6 hours); otherwise
-/// anchors strictly to [session.startedAt] so edited, backfilled, imported, or
-/// late-closed historical workouts are never misattributed to "today".
-DateTime effectiveWorkoutTimestamp(WorkoutSession session) {
-  final startUtc = session.startedAt.toUtc();
-  final endUtc = session.endedAt?.toUtc();
-  if (endUtc != null &&
-      !endUtc.isBefore(startUtc) &&
-      endUtc.difference(startUtc) <= const Duration(hours: 6)) {
-    return endUtc;
-  }
-  return startUtc;
-}
-
-/// Computes GymMane's exact exponential-decay muscle recovery model across all
-/// 14 anatomical groups.
+/// Shares [computeSessionMuscleStimulusByGymId] with the load heatmap so
+/// volume synergy, 1RM relative load, warmup discounting (`0.15x`), and
+/// TalktoFit biomechanical `muscle_shares` stay 100% consistent across both
+/// views.
 MuscleRecoverySnapshot computeMuscleRecovery({
   required Iterable<WorkoutSession> sessions,
   required Map<String, ExerciseTemplate> templatesById,
   int recoverySpeed = 1,
   DateTime? now,
+  Map<String, double>? referenceOneRmByExercise,
+  Map<String, TalktoFitExerciseMeta>? metaByClipId,
+  Map<String, LegacyExerciseAlias>? legacyAliases,
 }) {
   final evaluatedAt = (now ?? DateTime.now()).toUtc();
   final speedMultiplier =
       kRecoverySpeedMultipliers[recoverySpeed.clamp(0, 2)];
 
-  // 1) Historical top Epley 1RM per exercise across completed sets.
-  final topOneRmByExercise = <String, double>{};
-  for (final session in sessions) {
-    if (!session.isCompleted) continue;
-    for (final set in session.sets) {
-      if (!set.completed) continue;
-      final rm = _epleyOneRm(set);
-      if (rm > (topOneRmByExercise[set.exerciseId] ?? 0)) {
-        topOneRmByExercise[set.exerciseId] = rm;
-      }
-    }
-  }
+  final refOneRm =
+      referenceOneRmByExercise ?? computeReferenceOneRmByExercise(sessions);
 
-  // 2) Session doses within the 8-day lookback horizon.
   final recentDoses = <_SessionMuscleDose>[];
   final fatigue = <String, double>{};
 
@@ -186,33 +150,15 @@ MuscleRecoverySnapshot computeMuscleRecovery({
     final hours = evaluatedAt.difference(sessionTime).inMinutes / 60.0;
     if (hours < 0 || hours > kRecoveryLookbackHours) continue;
 
-    final dose = <String, double>{};
-    for (final set in session.sets) {
-      if (!set.completed) continue;
-      final template = templatesById[set.exerciseId];
-      if (template == null || template.targetMuscleIds.isEmpty) continue;
-
-      final mapped = <String>[];
-      for (final rawId in template.targetMuscleIds) {
-        final gymId = toGymManeMuscleId(rawId);
-        if (gymId != null && !mapped.contains(gymId)) {
-          mapped.add(gymId);
-        }
-      }
-      if (mapped.isEmpty) continue;
-
-      final effort = _setEffort(set, topOneRmByExercise[set.exerciseId]);
-      if (effort <= 0) continue;
-
-      final primary = mapped.first;
-      dose[primary] = (dose[primary] ?? 0.0) + effort;
-      for (var i = 1; i < mapped.length; i++) {
-        final secondary = mapped[i];
-        dose[secondary] = (dose[secondary] ?? 0.0) + effort * 0.5;
-      }
-    }
-
+    final dose = computeSessionMuscleStimulusByGymId(
+      session: session,
+      templatesById: templatesById,
+      referenceOneRmByExercise: refOneRm,
+      metaByClipId: metaByClipId,
+      legacyAliases: legacyAliases,
+    );
     if (dose.isEmpty) continue;
+
     recentDoses.add(
       _SessionMuscleDose(sessionTime: sessionTime, doseByGymId: dose),
     );

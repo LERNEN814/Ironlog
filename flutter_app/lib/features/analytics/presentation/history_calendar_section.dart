@@ -453,6 +453,11 @@ class _HistoryCalendarSectionState
                       exercisesById: exercisesById,
                       weightUnit: settings.weightUnit,
                       colors: colors,
+                      onResume: session.isUnfinished
+                          ? () => unawaited(
+                              resumePausedWorkoutFlow(context, ref, session),
+                            )
+                          : null,
                       onTap: () {
                         final local = session.startedAt.toLocal();
                         final sessionDay = DateTime(
@@ -886,6 +891,7 @@ class _HistorySessionCard extends StatelessWidget {
     required this.weightUnit,
     required this.colors,
     required this.onTap,
+    this.onResume,
   });
 
   final WorkoutSession session;
@@ -893,6 +899,7 @@ class _HistorySessionCard extends StatelessWidget {
   final WeightUnit weightUnit;
   final AppColors colors;
   final VoidCallback onTap;
+  final VoidCallback? onResume;
 
   @override
   Widget build(BuildContext context) {
@@ -989,6 +996,27 @@ class _HistorySessionCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: AppTypography.caption.copyWith(
                 color: colors.textSecondary,
+              ),
+            ),
+          ],
+          if (onResume != null) ...[
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.tonalIcon(
+                key: Key('history-card-resume-${session.id}'),
+                onPressed: onResume,
+                icon: const Icon(Icons.play_arrow_rounded, size: 16),
+                label: const Text('继续训练'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: colors.accent.withValues(alpha: 0.16),
+                  foregroundColor: colors.accent,
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                ),
               ),
             ),
           ],

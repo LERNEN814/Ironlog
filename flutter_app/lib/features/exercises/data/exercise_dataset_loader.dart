@@ -1,9 +1,12 @@
 import 'dart:convert';
+import 'dart:isolate';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/models/exercise_template.dart';
+import '../../heatmap/domain/ironlog_muscle_mapping.dart';
 import '../presentation/exercise_localization.dart';
 import 'exercise_catalog.dart';
 
@@ -12,13 +15,89 @@ Map<String, TalktoFitExerciseMeta> _talktofitMetaCache =
 Map<String, LegacyExerciseAlias> _legacyAliasesCache =
     const <String, LegacyExerciseAlias>{};
 
-/// Synchronous access to loaded TalktoFit metadata (mistakes) keyed by clip ID.
+/// Synchronous access to loaded TalktoFit metadata (mistakes & muscle shares)
+/// keyed by clip ID.
 Map<String, TalktoFitExerciseMeta> get talktofitExerciseMetaByClipId =>
     _talktofitMetaCache;
 
 /// Synchronous access to loaded legacy `exercise-dataset:XXXX` aliases.
 Map<String, LegacyExerciseAlias> get legacyExerciseAliases =>
     _legacyAliasesCache;
+
+/// Maps a legacy `exercise-dataset:XXXX` ID to its canonical `talktofit:<clipId>`
+/// ID when an alias exists; otherwise returns [exerciseId] unchanged.
+String canonicalTalktoFitIdFor(
+  String exerciseId, {
+  Map<String, LegacyExerciseAlias>? aliases,
+}) {
+  final effectiveAliases = aliases ?? _legacyAliasesCache;
+  final alias = effectiveAliases[exerciseId];
+  final talktofitId = alias?.talktofitId?.trim();
+  if (talktofitId != null && talktofitId.isNotEmpty) {
+    return 'talktofit:$talktofitId';
+  }
+  return exerciseId;
+}
+
+/// Merges [dataset] and [saved] templates for **browsing and picking**
+/// (`ExerciseExplorerPage`, `WorkoutSetupPage`, swap/add sheets).
+///
+/// When the 680-exercise TalktoFit catalog is loaded, retired legacy
+/// `exercise-dataset:*` templates saved from older versions are excluded from
+/// browse/pick lists so users only see the unified 3D catalog plus their own
+/// custom exercises. Historical sessions referencing `exercise-dataset:*`
+/// remain fully resolvable via [buildExerciseLookup].
+List<ExerciseTemplate> mergeBrowsableExercises({
+  required Iterable<ExerciseTemplate> dataset,
+  required Iterable<ExerciseTemplate> saved,
+}) {
+  final datasetList = dataset.toList(growable: false);
+  final hasTalktoFitCatalog = datasetList.any(
+    (e) => e.id.startsWith('talktofit:'),
+  );
+  final byId = <String, ExerciseTemplate>{
+    for (final exercise in datasetList) exercise.id: exercise,
+  };
+  for (final exercise in saved) {
+    if (hasTalktoFitCatalog && exercise.id.startsWith('exercise-dataset:')) {
+      continue;
+    }
+    byId[exercise.id] = exercise;
+  }
+  return byId.values.toList(growable: false);
+}
+
+/// Canonicalizes a user's saved library list (`过去使用过的动作`), upgrading
+/// retired `exercise-dataset:*` entries to their matching `talktofit:*`
+/// templates from [dataset] while keeping genuine custom exercises intact.
+List<ExerciseTemplate> canonicalizeLibraryExercises({
+  required Iterable<ExerciseTemplate> dataset,
+  required Iterable<ExerciseTemplate> saved,
+  Map<String, LegacyExerciseAlias>? aliases,
+}) {
+  final datasetById = <String, ExerciseTemplate>{
+    for (final e in dataset) e.id: e,
+  };
+  final hasTalktoFitCatalog = datasetById.keys.any(
+    (id) => id.startsWith('talktofit:'),
+  );
+  final result = <String, ExerciseTemplate>{};
+  for (final exercise in saved) {
+    if (hasTalktoFitCatalog && exercise.id.startsWith('exercise-dataset:')) {
+      final canonicalId = canonicalTalktoFitIdFor(
+        exercise.id,
+        aliases: aliases,
+      );
+      final replacement = datasetById[canonicalId];
+      if (replacement != null) {
+        result[replacement.id] = replacement;
+      }
+      continue;
+    }
+    result[exercise.id] = exercise;
+  }
+  return result.values.toList(growable: false);
+}
 
 /// Builds a template lookup map that includes active TalktoFit exercises,
 /// user-saved custom exercises, and legacy `exercise-dataset:XXXX` fallbacks so
@@ -38,60 +117,76 @@ Map<String, ExerciseTemplate> buildExerciseLookup({
   return map;
 }
 
-class ExerciseDatasetLoader {
-  const ExerciseDatasetLoader();
+class _ParsedDatasetPayload {
+  const _ParsedDatasetPayload({
+    required this.templates,
+    required this.meta,
+    required this.aliases,
+  });
 
-  Future<List<ExerciseTemplate>> load({AssetBundle? bundle}) async {
-    final assetBundle = bundle ?? rootBundle;
-    await loadExerciseNameTranslations(bundle: assetBundle);
-    await _loadLegacyAliases(assetBundle);
+  final List<ExerciseTemplate> templates;
+  final Map<String, TalktoFitExerciseMeta> meta;
+  final Map<String, LegacyExerciseAlias>? aliases;
+}
 
-    final raw = await assetBundle.loadString(
-      'assets/exercises/data/talktofit_exercises.json',
-    );
-    final decoded = jsonDecode(raw);
-    if (decoded is! List) throw const FormatException('3D 动作库 JSON 必须是数组');
+_ParsedDatasetPayload _parseDatasetInIsolate(
+  String exercisesRaw,
+  String? aliasesRaw,
+) {
+  final decoded = jsonDecode(exercisesRaw);
+  if (decoded is! List) throw const FormatException('3D 动作库 JSON 必须是数组');
 
-    final templates = <ExerciseTemplate>[];
-    final meta = <String, TalktoFitExerciseMeta>{};
+  final templates = <ExerciseTemplate>[];
+  final meta = <String, TalktoFitExerciseMeta>{};
 
-    for (final item in decoded.whereType<Map>()) {
-      final record = Map<String, dynamic>.from(item);
-      final template = exerciseTemplateFromTalktoFit(record);
-      if (template.name.trim().isEmpty) continue;
-      templates.add(template);
+  for (final item in decoded.whereType<Map>()) {
+    final record = Map<String, dynamic>.from(item);
+    final template = exerciseTemplateFromTalktoFit(record);
+    if (template.name.trim().isEmpty) continue;
+    templates.add(template);
 
-      final clipId = (record['id'] as String? ?? '').trim();
-      if (clipId.isNotEmpty) {
-        final rawMistakes = record['mistakes'] as List<dynamic>? ?? const [];
-        final mistakes = rawMistakes
-            .whereType<Map>()
-            .map(
-              (m) => TalktoFitMistake.fromJson(Map<String, dynamic>.from(m)),
-            )
-            .where((m) => m.id.isNotEmpty)
-            .toList(growable: false);
-        meta[clipId] = TalktoFitExerciseMeta(
-          clipId: clipId,
-          mistakes: mistakes,
-        );
+    final clipId = (record['id'] as String? ?? '').trim();
+    if (clipId.isNotEmpty) {
+      final rawMistakes = record['mistakes'] as List<dynamic>? ?? const [];
+      final mistakes = rawMistakes
+          .whereType<Map>()
+          .map(
+            (m) => TalktoFitMistake.fromJson(Map<String, dynamic>.from(m)),
+          )
+          .where((m) => m.id.isNotEmpty)
+          .toList(growable: false);
+
+      final rawShares = record['muscle_shares'] as List<dynamic>? ?? const [];
+      final shares = <String, double>{};
+      for (final entry in rawShares.whereType<Map>()) {
+        final name = (entry['name'] as String? ?? '').trim();
+        final rawShare = entry['share'];
+        if (name.isEmpty || rawShare is! num) continue;
+        final normalizedAlias =
+            exerciseMuscleAliases[name.toLowerCase()] ?? name.toLowerCase();
+        final gymId = toGymManeMuscleId(normalizedAlias);
+        if (gymId == null) continue;
+        final value = rawShare.toDouble().clamp(0.05, 1.0);
+        final prev = shares[gymId] ?? 0.0;
+        if (value > prev) {
+          shares[gymId] = value;
+        }
       }
-    }
 
-    _talktofitMetaCache = Map<String, TalktoFitExerciseMeta>.unmodifiable(meta);
-    return List<ExerciseTemplate>.unmodifiable(templates);
+      meta[clipId] = TalktoFitExerciseMeta(
+        clipId: clipId,
+        mistakes: mistakes,
+        muscleShares: Map<String, double>.unmodifiable(shares),
+      );
+    }
   }
 
-  Future<void> _loadLegacyAliases(AssetBundle bundle) async {
-    if (_legacyAliasesCache.isNotEmpty) return;
-    try {
-      final raw = await bundle.loadString(
-        'assets/exercises/data/legacy_exercise_aliases.json',
-      );
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map) return;
+  Map<String, LegacyExerciseAlias>? aliases;
+  if (aliasesRaw != null && aliasesRaw.isNotEmpty) {
+    final decodedAliases = jsonDecode(aliasesRaw);
+    if (decodedAliases is Map) {
       final parsed = <String, LegacyExerciseAlias>{};
-      for (final entry in decoded.entries) {
+      for (final entry in decodedAliases.entries) {
         final key = entry.key;
         final val = entry.value;
         if (key is String && val is Map) {
@@ -101,12 +196,55 @@ class ExerciseDatasetLoader {
           );
         }
       }
-      _legacyAliasesCache = Map<String, LegacyExerciseAlias>.unmodifiable(
-        parsed,
-      );
-    } on Object {
-      // Optional asset in unit tests with custom bundles.
+      aliases = Map<String, LegacyExerciseAlias>.unmodifiable(parsed);
     }
+  }
+
+  return _ParsedDatasetPayload(
+    templates: List<ExerciseTemplate>.unmodifiable(templates),
+    meta: Map<String, TalktoFitExerciseMeta>.unmodifiable(meta),
+    aliases: aliases,
+  );
+}
+
+class ExerciseDatasetLoader {
+  const ExerciseDatasetLoader();
+
+  Future<List<ExerciseTemplate>> load({AssetBundle? bundle}) async {
+    final assetBundle = bundle ?? rootBundle;
+    final needAliases = _legacyAliasesCache.isEmpty;
+
+    final results = await Future.wait<Object?>([
+      loadExerciseNameTranslations(bundle: assetBundle),
+      assetBundle.loadString('assets/exercises/data/talktofit_exercises.json'),
+      if (needAliases)
+        assetBundle
+            .loadString('assets/exercises/data/legacy_exercise_aliases.json')
+            .then<String?>((v) => v)
+            .catchError((Object _) => null)
+      else
+        Future<String?>.value(null),
+    ]);
+
+    final rawExercises = results[1]! as String;
+    final rawAliases = results[2] as String?;
+
+    // Offload heavy JSON decoding to a background isolate on native mobile
+    // builds while keeping web / custom test bundles zero-overhead.
+    final _ParsedDatasetPayload payload;
+    if (!kIsWeb && bundle == null) {
+      payload = await Isolate.run(
+        () => _parseDatasetInIsolate(rawExercises, rawAliases),
+      );
+    } else {
+      payload = _parseDatasetInIsolate(rawExercises, rawAliases);
+    }
+
+    _talktofitMetaCache = payload.meta;
+    if (payload.aliases != null) {
+      _legacyAliasesCache = payload.aliases!;
+    }
+    return payload.templates;
   }
 }
 

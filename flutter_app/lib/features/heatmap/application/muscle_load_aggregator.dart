@@ -1,18 +1,28 @@
+import 'dart:math' as math;
+
 import '../../../core/models/exercise_template.dart';
 import '../../../core/models/workout_session.dart';
+import '../../exercises/data/exercise_catalog.dart';
+import '../domain/ironlog_muscle_mapping.dart';
+import 'muscle_stimulus_engine.dart';
 
-/// Converts completed sets into a normalized muscle load map. Scores are
-/// normalized against the largest load in the selected window, so changing
-/// kg/lb display units does not change the heatmap result.
+/// Converts completed sets into a normalized muscle load map keyed by IronLog
+/// canonical muscle IDs (`pectorals`, `quadriceps`, `lats`, ...).
+///
+/// Powered by the unified multi-set, relative-intensity-aware
+/// [computeSessionMuscleStimulusByGymId] engine so load heatmaps and recovery
+/// fatigue share the exact same biomechanical stimulus model (aligned with
+/// `OneRmCalculator`), independent of kg/lb display units.
 Map<String, double> aggregateMuscleScores({
   required Iterable<WorkoutSession> sessions,
   required Iterable<ExerciseTemplate> templates,
   DateTime? rangeStart,
   DateTime? rangeEnd,
+  Map<String, double>? referenceOneRmByExercise,
+  double minBaselineFloor = 0.0,
+  Map<String, TalktoFitExerciseMeta>? metaByClipId,
+  Map<String, LegacyExerciseAlias>? legacyAliases,
 }) {
-  // Date-range controls represent calendar days. Anchor sessions strictly to
-  // `session.startedAt` (never `endedAt` or edit time) so backfilled or edited
-  // past workouts stay bound to their real training date.
   final normalizedStart = rangeStart == null
       ? null
       : rangeStart.isUtc
@@ -31,10 +41,14 @@ Map<String, double> aggregateMuscleScores({
           999,
         )
       : DateTime(rangeEnd.year, rangeEnd.month, rangeEnd.day, 23, 59, 59, 999);
+
   final templateById = {
     for (final template in templates) template.id: template,
   };
-  final loads = <String, double>{};
+  final refOneRm =
+      referenceOneRmByExercise ?? computeReferenceOneRmByExercise(sessions);
+
+  final loadsByIronLogId = <String, double>{};
   for (final session in sessions) {
     if (!session.isCompleted) continue;
     final sessionTime = session.startedAt;
@@ -44,23 +58,31 @@ Map<String, double> aggregateMuscleScores({
     if (normalizedEnd != null && sessionTime.isAfter(normalizedEnd)) {
       continue;
     }
-    final sets = session.sets.where((set) => set.completed);
-    for (final set in sets) {
-      final targetIds =
-          templateById[set.exerciseId]?.targetMuscleIds ?? const <String>[];
-      if (targetIds.isEmpty) continue;
-      final perMuscle = set.volume / targetIds.length;
-      for (final muscleId in targetIds) {
-        loads[muscleId] = (loads[muscleId] ?? 0) + perMuscle;
-      }
+
+    final sessionStimulus = computeSessionMuscleStimulusByGymId(
+      session: session,
+      templatesById: templateById,
+      referenceOneRmByExercise: refOneRm,
+      metaByClipId: metaByClipId,
+      legacyAliases: legacyAliases,
+    );
+    for (final entry in sessionStimulus.entries) {
+      final ironLogId = toIronLogMuscleId(entry.key);
+      loadsByIronLogId[ironLogId] =
+          (loadsByIronLogId[ironLogId] ?? 0.0) + entry.value;
     }
   }
-  if (loads.isEmpty) return const <String, double>{};
-  final values = loads.values.toList()..sort();
+
+  if (loadsByIronLogId.isEmpty) return const <String, double>{};
+  final values = loadsByIronLogId.values.toList()..sort();
   final p95Index = ((values.length - 1) * .95).round();
-  final baseline = values[p95Index] <= 0 ? 1 : values[p95Index];
+  final rawBaseline = values[p95Index];
+  final baseline = math.max(
+    rawBaseline <= 0 ? 1.0 : rawBaseline,
+    minBaselineFloor > 0 ? minBaselineFloor : 0.0,
+  );
   return {
-    for (final entry in loads.entries)
+    for (final entry in loadsByIronLogId.entries)
       entry.key: (entry.value / baseline).clamp(0.0, 1.0).toDouble(),
   };
 }

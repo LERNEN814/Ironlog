@@ -673,7 +673,7 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
-      expect(find.text('v2.2.0'), findsOneWidget);
+      expect(find.text('v2.2.1'), findsOneWidget);
       expect(
         find.text('TalktoFit 3D (MIT) · gym3d (MIT) · Neon Motion UI (MIT)'),
         findsOneWidget,
@@ -758,7 +758,7 @@ void main() {
 
       expect(find.text('杠铃卧推'), findsOneWidget);
       expect(find.text('修改训练'), findsOneWidget);
-      expect(find.text('继续训练'), findsOneWidget);
+      expect(find.text('继续训练'), findsWidgets);
 
       // Tap 修改训练 -> opens ActiveWorkoutPage(editOnly: true), edit 自评 + lb weight
       await tester.tap(find.text('修改训练'));
@@ -792,7 +792,7 @@ void main() {
       // Re-open unified drawer from history card and tap 继续训练 -> launches live ActiveWorkoutPage
       await tester.tap(find.text('已暂停'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('继续训练'));
+      await tester.tap(find.text('继续训练').last);
       await tester.pumpAndSettle();
 
       expect(find.byType(ActiveWorkoutPage), findsOneWidget);

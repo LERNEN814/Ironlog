@@ -11,6 +11,8 @@ build-verify.log
 *.aab
 *.keystore
 *.jks
+key.properties
+**/android/keystore/
 
 /.stage-signing/
 /artifacts/stage-release/

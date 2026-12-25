@@ -10,6 +10,7 @@ import '../../core/models/domain_enums.dart';
 import '../../core/models/exercise_template.dart';
 import '../../core/models/workout_routine_template.dart';
 import '../../core/models/workout_session.dart';
+import '../../core/providers/derived_analytics_providers.dart';
 import '../../core/providers/repository_providers.dart';
 import '../../core/providers/settings_providers.dart';
 import '../../core/settings/app_settings.dart';
@@ -24,7 +25,6 @@ import '../../core/ui/motion/glide_option_selector.dart';
 import '../../core/ui/motion/iron_haptics.dart';
 import '../../core/ui/motion/rolling_text.dart';
 import '../../core/ui/motion/spring_page_route.dart';
-import '../exercises/data/exercise_dataset_loader.dart';
 import '../exercises/presentation/exercise_localization.dart';
 import '../heatmap/application/muscle_load_aggregator.dart';
 import '../heatmap/application/muscle_recovery_calculator.dart';
@@ -84,20 +84,12 @@ class _HomePageState extends ConsumerState<HomePage> {
     final routines =
         ref.watch(workoutRoutineTemplatesProvider).valueOrNull ??
         const <WorkoutRoutineTemplate>[];
-    final savedTemplates =
-        ref.watch(exerciseTemplatesProvider).valueOrNull ??
-        const <ExerciseTemplate>[];
-    final datasetTemplates =
-        ref.watch(exerciseDatasetProvider).valueOrNull ??
-        const <ExerciseTemplate>[];
     final metrics =
         ref.watch(bodyMetricsProvider).valueOrNull ?? const <BodyMetric>[];
 
-    final templatesById = buildExerciseLookup(
-      datasetTemplates: datasetTemplates,
-      savedTemplates: savedTemplates,
-    );
-    final allTemplates = templatesById.values.toList(growable: false);
+    final templatesById = ref.watch(exerciseLookupProvider);
+    final allTemplates = templatesById.values;
+    final referenceOneRm = ref.watch(referenceOneRmByExerciseProvider);
 
     final now = DateTime.now();
     final weekStart = DateTime(
@@ -119,16 +111,13 @@ class _HomePageState extends ConsumerState<HomePage> {
       templates: allTemplates,
       rangeStart: range.start,
       rangeEnd: range.end,
+      referenceOneRmByExercise: referenceOneRm,
+      minBaselineFloor: _resolveLoadFloor(range),
     );
-    final recoverySnapshot = computeMuscleRecovery(
-      sessions: sessions,
-      templatesById: templatesById,
-      recoverySpeed: settings.recoverySpeed,
-      now: now,
-    );
+    final recoverySnapshot = ref.watch(muscleRecoverySnapshotProvider);
 
-    final pausedSession = sessions
-        .where((session) => session.isPaused)
+    final unfinishedSessions = sessions
+        .where((session) => session.isUnfinished)
         .toList(growable: false)
       ..sort((a, b) => b.startedAt.compareTo(a.startedAt));
 
@@ -227,12 +216,12 @@ class _HomePageState extends ConsumerState<HomePage> {
                     ),
                     const SizedBox(height: 16),
                     QuickStartStrip(
-                      pausedSession: pausedSession.firstOrNull,
+                      pausedSession: unfinishedSessions.firstOrNull,
                       routines: routines,
-                      onResumePaused: pausedSession.isEmpty
+                      onResumePaused: unfinishedSessions.isEmpty
                           ? null
                           : () => widget.onResumePausedSession?.call(
-                              pausedSession.first,
+                              unfinishedSessions.first,
                             ),
                       onStartFreeWorkout: widget.onStartFreeWorkout,
                       onStartRoutine: widget.onStartRoutine,
@@ -240,8 +229,10 @@ class _HomePageState extends ConsumerState<HomePage> {
                     const SizedBox(height: 16),
                     RecentSummaryCards(
                       recentSessions: completedSessions,
+                      unfinishedSessions: unfinishedSessions,
                       weightMetrics: weightMetrics,
                       weightUnit: settings.weightUnit,
+                      onResumeSession: widget.onResumePausedSession,
                       onTapBodyWeight: widget.onOpenBodyWeightAnalytics,
                     ),
                   ]),
@@ -261,6 +252,16 @@ class _HomePageState extends ConsumerState<HomePage> {
         ),
       ),
     );
+  }
+
+  double _resolveLoadFloor(DateTimeRange range) {
+    final days = (range.end.difference(range.start).inDays + 1).clamp(1, 90);
+    return switch (_window) {
+      _HeatmapWindow.days7 => 6.0,
+      _HeatmapWindow.days14 => 10.0,
+      _HeatmapWindow.days30 => 16.0,
+      _HeatmapWindow.custom => (days * 0.7).clamp(4.0, 18.0),
+    };
   }
 
   DateTimeRange _resolveRange(DateTime now) {

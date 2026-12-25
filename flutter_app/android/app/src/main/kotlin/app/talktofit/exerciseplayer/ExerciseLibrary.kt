@@ -20,7 +20,11 @@ class ExerciseLibrary private constructor(private val read: (path: String) -> By
     @Throws(IOException::class)
     fun exercises(): List<Exercise> = Exercise.list(read("catalog.json").decodeToString())
 
-    internal fun picture(sex: ExerciseSex) = read("skins/${sex.key}.jpg")
+    internal fun picture(sex: ExerciseSex): ByteArray = try {
+        read("skins/${sex.key}.webp")
+    } catch (_: IOException) {
+        read("skins/${sex.key}.jpg")
+    }
 
     internal fun files(id: String, sex: ExerciseSex): ClipFiles {
         val clip = Asset.clip(read("clips/$id-${sex.key}.bin"))

@@ -75,15 +75,20 @@ class TalktoFitMistake {
   final String labelZh;
 }
 
-/// Companion metadata for a TalktoFit 3D clip (mistakes & muscle shares).
+/// Companion metadata for a TalktoFit 3D clip (mistakes & biomechanical muscle shares).
 class TalktoFitExerciseMeta {
   const TalktoFitExerciseMeta({
     required this.clipId,
     this.mistakes = const <TalktoFitMistake>[],
+    this.muscleShares = const <String, double>{},
   });
 
   final String clipId;
   final List<TalktoFitMistake> mistakes;
+
+  /// Normalized per-muscle activation shares `(0.0, 1.0]` keyed by GymMane
+  /// canonical muscle IDs (`chest`, `quads`, `glutes`, `back`, ...).
+  final Map<String, double> muscleShares;
 }
 
 /// Preserved mapping for a historical `exercise-dataset:XXXX` ID.

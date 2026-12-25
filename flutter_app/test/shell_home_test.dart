@@ -219,13 +219,22 @@ void main() {
       final heatmap14 = tester.widget<MuscleHeatmap>(
         find.byType(MuscleHeatmap),
       );
-      expect(heatmap14.scores['pectorals'], 1.0);
-      expect(find.text('100%'), findsOneWidget);
+      expect(heatmap14.scores['pectorals'], greaterThan(0.0));
+      expect(heatmap14.scores['pectorals'], lessThan(1.0));
+      expect(find.text('0%'), findsNothing);
 
-      // Switch to 30-day window -> still includes the 10-day-old session.
+      // Switch to 30-day window -> still includes the 10-day-old session with
+      // lower relative load against the wider 30-day physiological floor.
       await tester.tap(find.text('30 天'));
       await tester.pumpAndSettle();
-      expect(find.text('100%'), findsOneWidget);
+      final heatmap30 = tester.widget<MuscleHeatmap>(
+        find.byType(MuscleHeatmap),
+      );
+      expect(heatmap30.scores['pectorals'], greaterThan(0.0));
+      expect(
+        heatmap30.scores['pectorals']!,
+        lessThan(heatmap14.scores['pectorals']!),
+      );
 
       // Front/back toggle is removed; replaced by 负荷 / 恢复 toggle.
       expect(find.text('正面'), findsNothing);
@@ -474,12 +483,12 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.text('继续训练'),
+        find.text('继续训练').first,
         -200,
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('继续训练'));
+      await tester.tap(find.text('继续训练').first);
       await tester.pumpAndSettle();
       expect(find.byType(ActiveWorkoutPage), findsOneWidget);
       expect(tester.takeException(), isNull);

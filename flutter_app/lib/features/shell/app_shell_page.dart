@@ -191,10 +191,10 @@ class AppShellPageState extends ConsumerState<AppShellPage>
                     ],
                   ),
                 ),
-              if (status.isSamsung) ...[
+              if (status.supported) ...[
                 const SizedBox(height: 4),
                 Text(
-                  'One UI 提示：请同时确认系统设置中未将 IronLog 加入「深度休眠应用」。',
+                  '保活提示：请同时确认系统省电策略未将 IronLog 设为深度休眠或禁止后台运行。',
                   style: AppTypography.caption.copyWith(
                     color: colors.accent,
                     fontWeight: FontWeight.w600,

@@ -50,7 +50,7 @@ class WorkoutTabPage extends ConsumerWidget {
     };
 
     final pausedSessions =
-        sessions.where((session) => session.isPaused).toList(growable: false)
+        sessions.where((session) => session.isUnfinished).toList(growable: false)
           ..sort((a, b) => b.startedAt.compareTo(a.startedAt));
 
     return SafeArea(
@@ -85,7 +85,7 @@ class WorkoutTabPage extends ConsumerWidget {
                 ),
                 if (pausedSessions.isNotEmpty) ...[
                   const SizedBox(height: 20),
-                  Text('暂停中的训练', style: AppTypography.sectionTitle),
+                  Text('未完成的训练', style: AppTypography.sectionTitle),
                   const SizedBox(height: 10),
                   for (final session in pausedSessions) ...[
                     _PausedWorkoutCard(

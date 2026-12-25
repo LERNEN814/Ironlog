@@ -164,6 +164,20 @@ private class TalktoFitPlayerPlatformView(
                 }
                 result.success(true)
             }
+            "onPause" -> {
+                try {
+                    playerView.onPause()
+                } catch (_: Exception) {
+                }
+                result.success(true)
+            }
+            "onResume" -> {
+                try {
+                    playerView.onResume()
+                } catch (_: Exception) {
+                }
+                result.success(true)
+            }
             else -> result.notImplemented()
         }
     }

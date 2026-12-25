@@ -9,8 +9,7 @@ import 'package:intl/intl.dart';
 
 import '../../../core/models/domain_enums.dart';
 import '../../../core/models/exercise_template.dart';
-import '../../../core/models/workout_session.dart';
-import '../../../core/providers/repository_providers.dart';
+import '../../../core/providers/derived_analytics_providers.dart';
 import '../../../core/providers/settings_providers.dart';
 import '../../../core/settings/app_settings.dart';
 import '../../../core/theme/app_colors.dart';
@@ -91,62 +90,41 @@ class _OneRmSectionState extends ConsumerState<OneRmSection> {
     final colors = AppColors.of(context);
     final settings =
         ref.watch(appSettingsProvider).valueOrNull ?? AppSettings.defaults;
-    final sessions =
-        ref.watch(workoutSessionsProvider).valueOrNull ??
-        const <WorkoutSession>[];
-    final savedTemplates =
-        ref.watch(exerciseTemplatesProvider).valueOrNull ??
-        const <ExerciseTemplate>[];
-    final dataset =
-        ref.watch(exerciseDatasetProvider).valueOrNull ??
-        const <ExerciseTemplate>[];
+    final baseLookup = ref.watch(exerciseLookupProvider);
+    final allTimeSummariesById = ref.watch(allTimeOneRmSummariesProvider);
+    final usageStats = ref.watch(exerciseUsageStatsProvider);
 
+    final hasTalktoFit = baseLookup.keys.any((id) => id.startsWith('talktofit:'));
     final catalogById = <String, ExerciseTemplate>{
-      for (final ex in dataset) ex.id: ex,
-      for (final ex in savedTemplates) ex.id: ex,
+      for (final entry in baseLookup.entries)
+        if (!hasTalktoFit ||
+            !entry.key.startsWith('exercise-dataset:') ||
+            allTimeSummariesById.containsKey(entry.key))
+          entry.key: entry.value,
     };
 
     // Ensure exercises present in completed sessions remain selectable even if
     // their template was deleted or came from an imported legacy backup.
     final now = DateTime.now().toUtc();
-    for (final session in sessions) {
-      if (!session.isCompleted) continue;
-      for (final set in session.sets) {
-        final id = set.exerciseId.trim();
-        if (id.isNotEmpty && !catalogById.containsKey(id)) {
-          final alias = legacyExerciseAliases[id];
-          catalogById[id] =
-              alias?.toFallbackTemplate() ??
-              ExerciseTemplate(
-                id: id,
-                name: id,
-                createdAt: now,
-                updatedAt: now,
-              );
-        }
+    for (final id in allTimeSummariesById.keys) {
+      if (!catalogById.containsKey(id)) {
+        final alias = legacyExerciseAliases[id];
+        catalogById[id] =
+            alias?.toFallbackTemplate() ??
+            ExerciseTemplate(
+              id: id,
+              name: id,
+              createdAt: now,
+              updatedAt: now,
+            );
       }
     }
 
-    final usageStats = computeExerciseUsageStats(sessions);
     final rankedCatalog = rankExercisesForSelection(
       exercises: catalogById.values,
       pinnedIds: settings.pinnedExerciseIds.toSet(),
       stats: usageStats,
     );
-
-    final allTimeSummariesById = <String, ExerciseOneRmSummary>{};
-    for (final ex in rankedCatalog) {
-      if ((usageStats[ex.id]?.usageCount ?? 0) == 0 &&
-          !sessions.any(
-            (s) => s.isCompleted && s.sets.any((set) => set.exerciseId == ex.id),
-          )) {
-        continue;
-      }
-      final summary = OneRmCalculator.summarizeExercise(sessions, ex.id);
-      if (summary != null) {
-        allTimeSummariesById[ex.id] = summary;
-      }
-    }
 
     final exercisesWithData = rankedCatalog
         .where((ex) => allTimeSummariesById.containsKey(ex.id))
@@ -167,10 +145,25 @@ class _OneRmSectionState extends ConsumerState<OneRmSection> {
     } else if (cutoff == null) {
       summary = allTimeSummary;
     } else {
-      final windowSessions = sessions
-          .where((s) => s.isCompleted && !s.startedAt.toLocal().isBefore(cutoff))
+      final windowHistory = allTimeSummary.history
+          .where((e) => !e.date.toLocal().isBefore(cutoff))
           .toList(growable: false);
-      summary = OneRmCalculator.summarizeExercise(windowSessions, selectedId);
+      if (windowHistory.isEmpty) {
+        summary = null;
+      } else {
+        var peak = windowHistory.first;
+        for (var i = 1; i < windowHistory.length; i++) {
+          if (windowHistory[i].compositeKg > peak.compositeKg) {
+            peak = windowHistory[i];
+          }
+        }
+        summary = ExerciseOneRmSummary(
+          exerciseId: selectedId,
+          peak: peak,
+          latest: windowHistory.last,
+          history: List<SessionOneRmEstimate>.unmodifiable(windowHistory),
+        );
+      }
     }
 
     return RiseScope(

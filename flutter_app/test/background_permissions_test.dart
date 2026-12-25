@@ -135,7 +135,7 @@ void main() {
 
       expect(find.byKey(const Key('background-permission-dialog')), findsOneWidget);
       expect(find.text('开启后台保活与息屏提醒权限'), findsOneWidget);
-      expect(find.textContaining('One UI 提示'), findsOneWidget);
+      expect(find.textContaining('保活提示'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('perm-dialog-close')));
       await tester.pumpAndSettle();
@@ -189,7 +189,7 @@ void main() {
   );
 
   testWidgets(
-    'AppShellPage skips dialog when all permissions granted and SettingsPage manages permissions & One UI hints',
+    'AppShellPage skips dialog when all permissions granted and SettingsPage manages permissions & keep-alive hints',
     (tester) async {
       tester.view.physicalSize = const Size(1080, 2340);
       tester.view.devicePixelRatio = 3.0;
@@ -265,7 +265,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('缺少 3 项权限，可能导致黑屏不响或倒计时停滞'), findsOneWidget);
-      expect(find.text('三星 One UI 保活建议'), findsOneWidget);
+      expect(find.text('保活建议'), findsOneWidget);
 
       await tester.ensureVisible(
         find.byKey(const Key('perm-tile-notifications')),

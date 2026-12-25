@@ -33,14 +33,15 @@ loadWorkoutExerciseCatalog(WidgetRef ref) async {
         const <ExerciseTemplate>[];
   }
 
-  final byId = <String, ExerciseTemplate>{
-    for (final exercise in dataset) exercise.id: exercise,
-    for (final exercise in saved) exercise.id: exercise,
-  };
+  final browsable = mergeBrowsableExercises(dataset: dataset, saved: saved);
+  final library = canonicalizeLibraryExercises(
+    dataset: dataset,
+    saved: saved,
+  );
 
   return (
-    all: uniqueExerciseTemplatesById(byId.values),
-    library: uniqueExerciseTemplatesById(saved),
+    all: uniqueExerciseTemplatesById(browsable),
+    library: uniqueExerciseTemplatesById(library),
   );
 }
 

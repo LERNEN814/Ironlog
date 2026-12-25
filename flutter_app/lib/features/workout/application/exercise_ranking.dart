@@ -1,5 +1,7 @@
 import '../../../core/models/exercise_template.dart';
 import '../../../core/models/workout_session.dart';
+import '../../exercises/data/exercise_catalog.dart';
+import '../../exercises/data/exercise_dataset_loader.dart';
 
 /// Aggregated historical usage statistics for a single exercise.
 class ExerciseUsageStats {
@@ -30,10 +32,14 @@ class ExerciseUsageStats {
 ///
 /// Only [WorkoutSession.isCompleted] sessions containing at least one
 /// completed set for an exercise are counted (distinct sessions per exercise,
-/// taking the latest `session.startedAt`).
+/// taking the latest `session.startedAt`). Historical usage logged under a
+/// retired `exercise-dataset:*` ID is also credited to its canonical
+/// `talktofit:<clipId>` exercise so frequently used movements stay at the top
+/// of the 3D catalog.
 Map<String, ExerciseUsageStats> computeExerciseUsageStats(
-  Iterable<WorkoutSession> sessions,
-) {
+  Iterable<WorkoutSession> sessions, {
+  Map<String, LegacyExerciseAlias>? legacyAliases,
+}) {
   final counts = <String, int>{};
   final latestDates = <String, DateTime>{};
 
@@ -42,8 +48,13 @@ Map<String, ExerciseUsageStats> computeExerciseUsageStats(
 
     final sessionExercises = <String>{};
     for (final set in session.sets) {
-      if (set.completed && set.exerciseId.trim().isNotEmpty) {
-        sessionExercises.add(set.exerciseId);
+      final id = set.exerciseId.trim();
+      if (set.completed && id.isNotEmpty) {
+        sessionExercises.add(id);
+        final canonical = canonicalTalktoFitIdFor(id, aliases: legacyAliases);
+        if (canonical != id) {
+          sessionExercises.add(canonical);
+        }
       }
     }
 
@@ -68,7 +79,7 @@ Map<String, ExerciseUsageStats> computeExerciseUsageStats(
 /// Ranks exercises for selection sheets and workout setup.
 ///
 /// Sort precedence:
-/// 1. `pinnedIds.contains(e.id)` (`true` first)
+/// 1. `pinnedIds.contains(e.id)` (`true` first, including canonicalized legacy pins)
 /// 2. `usageCount` descending
 /// 3. `lastUsedAt` most recent first
 /// 4. `e.name.toLowerCase()` ascending (with `e.id` as final tie-breaker)
@@ -76,11 +87,17 @@ List<ExerciseTemplate> rankExercisesForSelection({
   required Iterable<ExerciseTemplate> exercises,
   required Set<String> pinnedIds,
   required Map<String, ExerciseUsageStats> stats,
+  Map<String, LegacyExerciseAlias>? legacyAliases,
 }) {
+  final effectivePinned = <String>{
+    ...pinnedIds,
+    for (final id in pinnedIds)
+      canonicalTalktoFitIdFor(id, aliases: legacyAliases),
+  };
   final sorted = exercises.toList(growable: true);
   sorted.sort((a, b) {
-    final aPinned = pinnedIds.contains(a.id);
-    final bPinned = pinnedIds.contains(b.id);
+    final aPinned = effectivePinned.contains(a.id);
+    final bPinned = effectivePinned.contains(b.id);
     if (aPinned != bPinned) {
       return aPinned ? -1 : 1;
     }

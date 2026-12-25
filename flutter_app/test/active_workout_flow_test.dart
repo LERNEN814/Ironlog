@@ -830,7 +830,7 @@ void main() {
       expect(find.text('自由开始训练'), findsWidgets);
       expect(find.text('基础分化计划'), findsWidgets);
       expect(find.text('推日分化'), findsWidgets);
-      expect(find.text('暂停中的训练'), findsOneWidget);
+      expect(find.text('未完成的训练'), findsOneWidget);
 
       // Rename split routine via popup menu
       await tester.tap(find.byTooltip('更多操作').first);

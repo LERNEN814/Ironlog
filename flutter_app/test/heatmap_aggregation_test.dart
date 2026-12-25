@@ -43,7 +43,7 @@ void main() {
         rangeEnd: now.add(const Duration(days: 1)),
       );
       expect(scores['quadriceps'], 1);
-      expect(scores['glutes'], 1);
+      expect(scores['glutes'], closeTo(0.5, 0.05));
     },
   );
 
@@ -59,7 +59,7 @@ void main() {
       rangeEnd: now.add(const Duration(days: 1)),
     );
     expect(scores['quadriceps'], 1);
-    expect(scores['glutes'], 1);
+    expect(scores['glutes'], closeTo(0.5, 0.05));
   });
 
   test('empty selected date range returns no scores', () {
@@ -97,7 +97,7 @@ void main() {
       rangeEnd: DateTime(2026, 10, 3),
     );
     expect(scores['quadriceps'], 1);
-    expect(scores['glutes'], 1);
+    expect(scores['glutes'], closeTo(0.5, 0.05));
   });
 
   test('JSON and CSV exports stay readable', () {

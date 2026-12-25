@@ -142,7 +142,10 @@ void main() {
 
       final imageWidgets = tester.widgetList<Image>(find.byType(Image));
       final thumbImages = imageWidgets.where((img) {
-        final provider = img.image;
+        final rawProvider = img.image;
+        final provider = rawProvider is ResizeImage
+            ? rawProvider.imageProvider
+            : rawProvider;
         return provider is AssetImage &&
             provider.assetName ==
                 'assets/exercises/thumbs/barbell-bench-press.webp';
@@ -275,7 +278,8 @@ void main() {
         exercisesById: {'bench': bench},
       );
       expect(weightedScores['pectorals'], 1.0);
-      expect(weightedScores['triceps'], 1.0);
+      expect(weightedScores['triceps'], greaterThan(0.0));
+      expect(weightedScores['triceps'], lessThan(1.0));
 
       final bwSession = WorkoutSession(
         id: 's-bw',

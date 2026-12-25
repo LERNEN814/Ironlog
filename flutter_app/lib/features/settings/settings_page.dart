@@ -8,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/audio/rest_audio_service.dart';
 import '../../core/models/domain_enums.dart';
 import '../../core/permissions/background_permission_service.dart';
-import '../../core/providers/notification_providers.dart';
 import '../../core/providers/settings_providers.dart';
 import '../../core/settings/app_settings.dart';
 import '../../core/theme/app_colors.dart';
@@ -21,8 +20,8 @@ import 'about_author_page.dart';
 import 'backup_actions.dart';
 
 /// Application settings screen for theme mode, weight unit, Bluetooth-first
-/// rest-timer cues + live preview, training reminders, JSON/CSV backups,
-/// and GymVisual attribution.
+/// rest-timer cues + live preview, background keep-alive permissions, JSON/CSV
+/// backups, and open-source attributions.
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key, this.focusBackgroundPermissions = false});
 
@@ -164,51 +163,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
     final saved = await ref
         .read(appSettingsProvider.notifier)
         .setDefaultRestSeconds(settings, next);
-    if (!saved && mounted) {
+      if (!saved && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('休息时长设置保存失败，当前页面仍可继续使用。')),
       );
-    }
-  }
-
-  Future<void> _toggleReminder(AppSettings settings, bool value) async {
-    final service = ref.read(notificationServiceProvider);
-    if (!value) {
-      final cancelled = await service.cancelWorkoutReminder();
-      final saved = await ref
-          .read(appSettingsProvider.notifier)
-          .setReminderEnabled(settings, false);
-      if (mounted && (!cancelled || !saved)) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('提醒已关闭；通知服务未完全响应，但训练记录不受影响。')),
-        );
-      }
-      return;
-    }
-
-    final granted = await service.requestPermission();
-    if (!mounted) return;
-    if (!granted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('通知权限未开启，训练记录仍可正常使用。')),
-      );
-      return;
-    }
-    final scheduled = await service.scheduleDailyWorkoutReminder();
-    final saved =
-        scheduled &&
-        await ref
-            .read(appSettingsProvider.notifier)
-            .setReminderEnabled(settings, true);
-    if (!mounted) return;
-    if (!scheduled || !saved) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('通知服务不可用，训练记录仍可正常使用。')),
-      );
-    } else {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('每日提醒已开启。')));
     }
   }
 
@@ -634,7 +592,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                   ),
                 ),
                 const SizedBox(height: 18),
-                _SectionLabel(title: '提醒与备份', colors: colors),
+                _SectionLabel(title: '数据备份与导入', colors: colors),
                 const SizedBox(height: 8),
                 GlassCard(
                   padding: const EdgeInsets.symmetric(vertical: 4),
@@ -642,17 +600,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                     type: MaterialType.transparency,
                     child: Column(
                       children: [
-                      SwitchListTile(
-                        title: const Text('训练提醒'),
-                        subtitle: Text(
-                          settings.remindersEnabled
-                              ? '已开启每日非精确提醒'
-                              : '关闭时仍可正常记录训练',
-                        ),
-                        value: settings.remindersEnabled,
-                        onChanged: (value) => _toggleReminder(settings, value),
-                      ),
-                      const Divider(height: 1),
                       ListTile(
                         leading: const Icon(Icons.data_object_rounded),
                         title: const Text('导出 JSON 备份'),
@@ -771,7 +718,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                           Text('IronLog', style: AppTypography.cardTitle),
                           const Spacer(),
                           Text(
-                            'v2.2.0',
+                            'v2.2.1',
                             style: AppTypography.tabularNumbers(
                               AppTypography.caption.copyWith(
                                 color: colors.textSecondary,
@@ -981,7 +928,7 @@ class _BackgroundPermissionsCard extends StatelessWidget {
               ),
               const Divider(height: 1),
             ],
-            if (status.isSamsung) ...[
+            if (status.supported) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
                 child: Container(
@@ -995,7 +942,7 @@ class _BackgroundPermissionsCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '三星 One UI 保活建议',
+                        '保活建议',
                         style: AppTypography.label.copyWith(
                           color: colors.accent,
                           fontWeight: FontWeight.w700,
@@ -1003,7 +950,7 @@ class _BackgroundPermissionsCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '请确认「应用信息 → 电池」已设为「不受限制」，且未将 IronLog 加入设备维护中的「深度休眠应用」。',
+                        '请确认「应用信息 → 电池/耗电管理」已设为「不受限制 / 允许后台高耗电」，未加入系统深度休眠或冻结名单；部分机型还建议开启「允许自启动 / 后台运行」并在多任务中锁定卡片。',
                         style: AppTypography.caption.copyWith(
                           color: colors.textSecondary,
                         ),

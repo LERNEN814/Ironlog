@@ -15,6 +15,7 @@ import '../../../core/models/workout_session.dart';
 import '../../../core/providers/repository_providers.dart';
 import '../../../core/providers/settings_providers.dart';
 import '../../../core/settings/app_settings.dart';
+import '../../../core/storage/repositories.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/ui/glass/glass_card.dart';
@@ -63,11 +64,13 @@ class ActiveWorkoutPage extends ConsumerStatefulWidget {
   ConsumerState<ActiveWorkoutPage> createState() => _ActiveWorkoutPageState();
 }
 
-class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
+class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage>
+    with WidgetsBindingObserver {
   static const Uuid _uuid = Uuid();
 
   final GlobalKey<RestGlowState> _restGlowKey = GlobalKey<RestGlowState>();
   late final PageController _pageController;
+  late final CrudRepository<WorkoutSession> _sessionsRepo;
   late List<WorkoutRoutineExercise> _exercises;
   late List<List<ExerciseSet>> _sets;
   late String _sessionId;
@@ -81,12 +84,16 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
   var _isDragging = false;
   var _isPausing = false;
   var _isSyncingPage = false;
+  var _hasPendingPersist = false;
+  Timer? _persistDebounce;
 
   bool get _isBackfill => widget.editOnly && widget.existingSession == null;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _sessionsRepo = ref.read(workoutSessionsRepositoryProvider);
     final existing = widget.existingSession;
     final initialSettings =
         ref.read(appSettingsProvider).valueOrNull ?? AppSettings.defaults;
@@ -122,6 +129,16 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
       _current = firstOpenSet < 0 ? 0 : firstOpenSet;
     }
     _pageController = PageController(initialPage: _current);
+
+    // Persist the initial active workout snapshot right away so an early OS
+    // background kill or manual swipe-away never loses a started session.
+    if (!widget.editOnly && _exercises.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !widget.editOnly && _status != 'completed') {
+          unawaited(_persist(status: 'active'));
+        }
+      });
+    }
   }
 
   List<WorkoutRoutineExercise> _orderExercises(
@@ -202,9 +219,44 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (widget.editOnly || _status == 'completed' || _isPausing) return;
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _persistDebounce?.cancel();
+      _hasPendingPersist = false;
+      // Flush directly to storage + provider immediately so background eviction
+      // or swiping the app away from Recents preserves every set and edit.
+      if (mounted) {
+        unawaited(_persist(status: _status));
+      } else {
+        unawaited(_sessionsRepo.save(_createSessionSnapshot(status: _status)));
+      }
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _persistDebounce?.cancel();
+    if (_hasPendingPersist && !widget.editOnly && _status != 'completed') {
+      _hasPendingPersist = false;
+      unawaited(_sessionsRepo.save(_createSessionSnapshot(status: _status)));
+    }
     _pageController.dispose();
     super.dispose();
+  }
+
+  void _scheduleDebouncedPersist() {
+    _hasPendingPersist = true;
+    _persistDebounce?.cancel();
+    _persistDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (mounted && !widget.editOnly) {
+        unawaited(_persist());
+      }
+    });
   }
 
   bool _isExerciseComplete(int index) =>
@@ -231,6 +283,7 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
     String exerciseId,
     List<WorkoutSession> priorCompleted,
   ) {
+    final targetCanonical = canonicalTalktoFitIdFor(exerciseId);
     final sorted = [...priorCompleted]
       ..sort((a, b) => b.startedAt.compareTo(a.startedAt));
     for (final session in sorted) {
@@ -238,9 +291,11 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
           session.sets
               .where(
                 (set) =>
-                    set.exerciseId == exerciseId &&
                     set.completed &&
-                    set.reps > 0,
+                    set.reps > 0 &&
+                    (set.exerciseId == exerciseId ||
+                        canonicalTalktoFitIdFor(set.exerciseId) ==
+                            targetCanonical),
               )
               .toList()
             ..sort((a, b) => a.setIndex.compareTo(b.setIndex));
@@ -327,7 +382,7 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
       }
     });
     if (!widget.editOnly) {
-      unawaited(_persist());
+      _scheduleDebouncedPersist();
     }
   }
 
@@ -488,14 +543,13 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
     return la.year == lb.year && la.month == lb.month && la.day == lb.day;
   }
 
-  Future<WorkoutSession> _buildAndPersistSession({
+  WorkoutSession _createSessionSnapshot({
     String? status,
     int? sleepQuality,
     int? energyLevel,
     String? notes,
-  }) async {
+  }) {
     final nextStatus = status ?? _status;
-    _status = nextStatus;
     final DateTime? endedAt;
     if (nextStatus == 'completed') {
       final candidateEnd = _endedAt;
@@ -514,7 +568,7 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
     } else {
       endedAt = null;
     }
-    final session = WorkoutSession(
+    return WorkoutSession(
       id: _sessionId,
       startedAt: _startedAt,
       endedAt: endedAt,
@@ -528,6 +582,24 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
       energyLevel: energyLevel ?? _energyLevel,
       schemaVersion: math.max(2, widget.existingSession?.schemaVersion ?? 2),
       sets: [for (final sets in _sets) ...sets],
+    );
+  }
+
+  Future<WorkoutSession> _buildAndPersistSession({
+    String? status,
+    int? sleepQuality,
+    int? energyLevel,
+    String? notes,
+  }) async {
+    _persistDebounce?.cancel();
+    _hasPendingPersist = false;
+    final nextStatus = status ?? _status;
+    _status = nextStatus;
+    final session = _createSessionSnapshot(
+      status: nextStatus,
+      sleepQuality: sleepQuality,
+      energyLevel: energyLevel,
+      notes: notes,
     );
     await ref.read(workoutSessionsProvider.notifier).save(session);
     return session;
@@ -648,9 +720,9 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage> {
           ref.read(exerciseTemplatesProvider).valueOrNull ??
           const <ExerciseTemplate>[];
     }
+    final browsable = mergeBrowsableExercises(dataset: dataset, saved: saved);
     final byId = <String, ExerciseTemplate>{
-      for (final e in dataset) e.id: e,
-      for (final e in saved) e.id: e,
+      for (final e in browsable) e.id: e,
       for (final e in _exercises) e.exerciseSnapshot.id: e.exerciseSnapshot,
     };
     return byId.values.toList(growable: false);
@@ -1692,6 +1764,8 @@ class _ExerciseThumbnail extends StatelessWidget {
       template,
       legacyAliases: legacyExerciseAliases,
     );
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final cachePx = (76 * dpr).round().clamp(96, 256);
     final fallbackPath = template.mediaImagePath?.trim();
     final resolvedAssetPath =
         thumbPath ??
@@ -1713,6 +1787,9 @@ class _ExerciseThumbnail extends StatelessWidget {
             Image.asset(
               resolvedAssetPath,
               fit: BoxFit.cover,
+              cacheWidth: cachePx,
+              cacheHeight: cachePx,
+              gaplessPlayback: true,
               errorBuilder: (_, _, _) =>
                   const Icon(Icons.fitness_center_rounded),
             )

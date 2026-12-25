@@ -37,8 +37,12 @@ class ExerciseMediaStage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings =
-        ref.watch(appSettingsProvider).valueOrNull ?? AppSettings.defaults;
+    final visualPrefs = ref.watch(
+      appSettingsProvider.select((asyncSettings) {
+        final s = asyncSettings.valueOrNull ?? AppSettings.defaults;
+        return (bodyArtSex: s.bodyArtSex, heatmapTone: s.heatmapTone);
+      }),
+    );
     final clipId = extractTalktoFitClipId(
       exercise,
       legacyAliases: legacyExerciseAliases,
@@ -49,8 +53,8 @@ class ExerciseMediaStage extends ConsumerWidget {
       return TalktoFitPlayerWidget(
         exercise: exercise,
         clipId: clipId,
-        initialSex: settings.bodyArtSex,
-        heatmapTone: settings.heatmapTone,
+        initialSex: visualPrefs.bodyArtSex,
+        heatmapTone: visualPrefs.heatmapTone,
         mistakes: meta?.mistakes ?? const <TalktoFitMistake>[],
         height: size < 220 ? 240 : size,
       );
@@ -58,6 +62,8 @@ class ExerciseMediaStage extends ConsumerWidget {
 
     final colors = AppColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final cachePx = (size * dpr).round().clamp(64, 512);
     final thumbPath = talktofitThumbAssetPath(
       exercise,
       legacyAliases: legacyExerciseAliases,
@@ -78,8 +84,8 @@ class ExerciseMediaStage extends ConsumerWidget {
                   muscles: mapped.primary,
                   secondaryMuscles: mapped.secondary,
                   height: size * 0.86,
-                  tone: settings.heatmapTone,
-                  art: bodyArtFor(settings.bodyArtSex),
+                  tone: visualPrefs.heatmapTone,
+                  art: bodyArtFor(visualPrefs.bodyArtSex),
                 ),
               )
             : Icon(
@@ -114,6 +120,9 @@ class ExerciseMediaStage extends ConsumerWidget {
               Image.asset(
                 thumbPath,
                 fit: BoxFit.cover,
+                cacheWidth: cachePx,
+                cacheHeight: cachePx,
+                gaplessPlayback: true,
                 errorBuilder: (_, _, _) => buildFallback(),
               )
             else

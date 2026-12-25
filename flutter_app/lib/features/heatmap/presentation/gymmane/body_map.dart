@@ -116,21 +116,17 @@ class BodyPainter extends CustomPainter {
       quiet ? 0.22 : 0.14,
     )!;
 
-    void fill(String d, Color c) => canvas.drawPath(
-      svgPath(d),
-      Paint()
-        ..color = c
-        ..style = PaintingStyle.fill
-        ..isAntiAlias = true,
-    );
+    final fillPaint = Paint()
+      ..style = PaintingStyle.fill
+      ..isAntiAlias = true;
 
     paintBodyBase(canvas, art, bodyMain, bodyLite);
     canvas.save();
     clipMuscles(canvas, art);
     for (final entry in art.fills.entries) {
-      final c = color(entry.key);
+      fillPaint.color = color(entry.key);
       for (final d in entry.value) {
-        fill(d, c);
+        canvas.drawPath(svgPath(d), fillPaint);
       }
     }
 
@@ -371,9 +367,11 @@ class _UnifiedBodyCanvas extends StatelessWidget {
                       final id = muscleAt(designPt, art: painter.art);
                       if (id != null) onTap!(id);
                     },
-              child: CustomPaint(
-                size: Size(width, width * kBodyAspect),
-                painter: painter,
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  size: Size(width, width * kBodyAspect),
+                  painter: painter,
+                ),
               ),
             );
           },

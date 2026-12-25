@@ -40,7 +40,8 @@ class TalktoFitPlayerWidget extends StatefulWidget {
   State<TalktoFitPlayerWidget> createState() => _TalktoFitPlayerWidgetState();
 }
 
-class _TalktoFitPlayerWidgetState extends State<TalktoFitPlayerWidget> {
+class _TalktoFitPlayerWidgetState extends State<TalktoFitPlayerWidget>
+    with WidgetsBindingObserver {
   MethodChannel? _channel;
   late String _sex;
   bool _playing = true;
@@ -58,7 +59,22 @@ class _TalktoFitPlayerWidgetState extends State<TalktoFitPlayerWidget> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _sex = widget.initialSex == 'female' ? 'female' : 'male';
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!_canUseAndroidView) return;
+    switch (state) {
+      case AppLifecycleState.resumed:
+        unawaited(_invokeSafe('onResume'));
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+        unawaited(_invokeSafe('onPause'));
+    }
   }
 
   @override
@@ -75,6 +91,7 @@ class _TalktoFitPlayerWidgetState extends State<TalktoFitPlayerWidget> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _channel?.setMethodCallHandler(null);
     super.dispose();
   }

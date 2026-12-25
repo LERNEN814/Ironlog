@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/models/exercise_template.dart';
-import '../../../core/models/workout_session.dart';
+import '../../../core/providers/derived_analytics_providers.dart';
 import '../../../core/providers/repository_providers.dart';
 import '../../../core/providers/settings_providers.dart';
 import '../../../core/settings/app_settings.dart';
@@ -137,11 +137,12 @@ class _ExerciseExplorerPageState extends ConsumerState<ExerciseExplorerPage> {
     final saved =
         ref.watch(exerciseTemplatesProvider).valueOrNull ??
         const <ExerciseTemplate>[];
-    final sessions =
-        ref.watch(workoutSessionsProvider).valueOrNull ??
-        const <WorkoutSession>[];
-    final settings =
-        ref.watch(appSettingsProvider).valueOrNull ?? AppSettings.defaults;
+    final usageStats = ref.watch(exerciseUsageStatsProvider);
+    final pinnedIds = ref.watch(
+      appSettingsProvider.select(
+        (s) => (s.valueOrNull ?? AppSettings.defaults).pinnedExerciseIds,
+      ),
+    );
 
     return Scaffold(
       appBar: widget.showAppBar ? AppBar(title: const Text('动作探索')) : null,
@@ -156,8 +157,8 @@ class _ExerciseExplorerPageState extends ConsumerState<ExerciseExplorerPage> {
             context,
             dataset: dataset,
             saved: saved,
-            pinnedIds: settings.pinnedExerciseIds.toSet(),
-            usageStats: computeExerciseUsageStats(sessions),
+            pinnedIds: pinnedIds.toSet(),
+            usageStats: usageStats,
           ),
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (_, _) => Center(
@@ -186,12 +187,9 @@ class _ExerciseExplorerPageState extends ConsumerState<ExerciseExplorerPage> {
     required Map<String, ExerciseUsageStats> usageStats,
   }) {
     final colors = AppColors.of(context);
-    final byId = <String, ExerciseTemplate>{
-      for (final exercise in dataset) exercise.id: exercise,
-      for (final exercise in saved) exercise.id: exercise,
-    };
+    final browsable = mergeBrowsableExercises(dataset: dataset, saved: saved);
     final exercises = rankExercisesForSelection(
-      exercises: byId.values,
+      exercises: browsable,
       pinnedIds: pinnedIds,
       stats: usageStats,
     );

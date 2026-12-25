@@ -272,6 +272,51 @@ List<_SemanticConcept> _extractConcepts(
   return found;
 }
 
+class _SearchDoc {
+  const _SearchDoc({
+    required this.zhName,
+    required this.zhCompact,
+    required this.enName,
+    required this.corpus,
+  });
+
+  final String zhName;
+  final String zhCompact;
+  final String enName;
+  final String corpus;
+}
+
+final Map<String, _SearchDoc> _searchDocCache = <String, _SearchDoc>{};
+
+_SearchDoc _docForExercise(ExerciseTemplate exercise) {
+  final zhName = localizedExerciseName(exercise.name).toLowerCase();
+  final key =
+      '${exercise.id}|$zhName|${exercise.equipment ?? ''}|${exercise.bodyPart ?? ''}|${exercise.targetMuscleIds.length}';
+  return _searchDocCache.putIfAbsent(key, () {
+    final zhCompact = zhName.replaceAll(' ', '');
+    final enName = exercise.name.toLowerCase();
+    final part = exercise.bodyPart?.trim().toLowerCase() ?? '';
+    final partZh =
+        part.isEmpty ? '' : localizedBodyPartName(part).toLowerCase();
+    final equipment = exercise.equipment?.trim().toLowerCase() ?? '';
+    final equipmentZh = localizedEquipment(exercise.equipment).toLowerCase();
+    final musclesEn = exercise.targetMuscleIds
+        .map((m) => m.toLowerCase())
+        .join(' ');
+    final musclesZh = localizedMuscleNames(
+      exercise.targetMuscleIds,
+    ).toLowerCase();
+    final corpus =
+        '$zhName $zhCompact $enName $part $partZh $equipment $equipmentZh $musclesEn $musclesZh';
+    return _SearchDoc(
+      zhName: zhName,
+      zhCompact: zhCompact,
+      enName: enName,
+      corpus: corpus,
+    );
+  });
+}
+
 int _scoreExercise({
   required ExerciseTemplate exercise,
   required String normalizedQuery,
@@ -280,19 +325,10 @@ int _scoreExercise({
   required List<_SemanticConcept> concepts,
   required bool useFuzzy,
 }) {
-  final zhName = localizedExerciseName(exercise.name).toLowerCase();
-  final zhCompact = zhName.replaceAll(' ', '');
-  final enName = exercise.name.toLowerCase();
-  final part = exercise.bodyPart?.trim().toLowerCase() ?? '';
-  final partZh = part.isEmpty ? '' : localizedBodyPartName(part).toLowerCase();
-  final equipment = exercise.equipment?.trim().toLowerCase() ?? '';
-  final equipmentZh = localizedEquipment(exercise.equipment).toLowerCase();
-  final musclesEn = exercise.targetMuscleIds
-      .map((m) => m.toLowerCase())
-      .join(' ');
-  final musclesZh = localizedMuscleNames(exercise.targetMuscleIds).toLowerCase();
-
-  final corpus = '$zhName $zhCompact $enName $part $partZh $equipment $equipmentZh $musclesEn $musclesZh';
+  final doc = _docForExercise(exercise);
+  final zhCompact = doc.zhCompact;
+  final enName = doc.enName;
+  final corpus = doc.corpus;
 
   // 1. Exact & substring name matches
   if (zhCompact == compactQuery || enName == normalizedQuery) {

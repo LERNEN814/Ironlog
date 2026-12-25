@@ -115,6 +115,50 @@ void main() {
         ),
         'barbell-bench-press',
       );
+
+      // Fixed pulldown alias: exercise-dataset:2616 -> narrow-pulldown
+      final legacyVBar = lookup['exercise-dataset:2616'];
+      expect(legacyVBar, isNotNull);
+      expect(
+        extractTalktoFitClipId(
+          legacyVBar!,
+          legacyAliases: legacyExerciseAliases,
+        ),
+        'narrow-pulldown',
+      );
+
+      // Browsable catalog excludes retired exercise-dataset:* leftovers saved in
+      // Hive while preserving genuine custom exercises.
+      final customEx = ExerciseTemplate(
+        id: 'custom-cn-1',
+        name: '史密斯上踢',
+        createdAt: DateTime.utc(2026, 12, 1),
+        updatedAt: DateTime.utc(2026, 12, 1),
+      );
+      final browsable = mergeBrowsableExercises(
+        dataset: exercises,
+        saved: [legacyVBar, legacyBench, customEx],
+      );
+      expect(
+        browsable.any((e) => e.id.startsWith('exercise-dataset:')),
+        isFalse,
+      );
+      expect(browsable.any((e) => e.id == 'custom-cn-1'), isTrue);
+      expect(browsable.any((e) => e.id == 'talktofit:narrow-pulldown'), isTrue);
+
+      // Saved library canonicalizes retired legacy IDs into 3D TalktoFit cards.
+      final canonicalLib = canonicalizeLibraryExercises(
+        dataset: exercises,
+        saved: [legacyVBar, customEx],
+      );
+      expect(
+        canonicalLib.map((e) => e.id),
+        containsAll(['talktofit:narrow-pulldown', 'custom-cn-1']),
+      );
+      expect(
+        canonicalLib.any((e) => e.id.startsWith('exercise-dataset:')),
+        isFalse,
+      );
     },
   );
 
