@@ -6,6 +6,7 @@ import 'package:ironlog/core/models/exercise_template.dart';
 import 'package:ironlog/core/models/workout_session.dart';
 import 'package:ironlog/features/exercises/data/exercise_catalog.dart';
 import 'package:ironlog/features/exercises/data/exercise_dataset_loader.dart';
+import 'package:ironlog/features/exercises/presentation/exercise_localization.dart';
 import 'package:ironlog/features/exercises/presentation/talktofit_player_widget.dart';
 import 'package:ironlog/features/heatmap/application/muscle_recovery_calculator.dart';
 
@@ -159,6 +160,67 @@ void main() {
         canonicalLib.any((e) => e.id.startsWith('exercise-dataset:')),
         isFalse,
       );
+
+      // Unlocalized imported cardio/strength duplicates fold into 3D TalktoFit exercises.
+      final rowingCustom = ExerciseTemplate(
+        id: 'custom-rowing-machine',
+        name: 'Rowing Machine',
+        category: 'cardio',
+        bodyPart: 'cardio',
+        equipment: 'leverage machine',
+        targetMuscleIds: const ['lats', 'quadriceps'],
+        createdAt: DateTime.utc(2026, 12, 1),
+        updatedAt: DateTime.utc(2026, 12, 1),
+      );
+      final cyclingCustom = ExerciseTemplate(
+        id: 'custom-outdoor-cycling',
+        name: 'Outdoor Cycling',
+        category: 'cardio',
+        bodyPart: 'cardio',
+        equipment: 'stationary bike',
+        targetMuscleIds: const ['quadriceps', 'hamstrings'],
+        createdAt: DateTime.utc(2026, 12, 1),
+        updatedAt: DateTime.utc(2026, 12, 1),
+      );
+      expect(
+        canonicalTalktoFitIdFor('custom-rowing-machine'),
+        'talktofit:steady-state-rowing-machine',
+      );
+      expect(
+        canonicalTalktoFitIdFor('custom-outdoor-cycling'),
+        'talktofit:steady-state-ride',
+      );
+      expect(
+        talktofitThumbAssetPath(
+          rowingCustom,
+          legacyAliases: legacyExerciseAliases,
+        ),
+        'assets/exercises/thumbs/steady-state-rowing-machine.webp',
+      );
+      expect(
+        talktofitThumbAssetPath(
+          cyclingCustom,
+          legacyAliases: legacyExerciseAliases,
+        ),
+        'assets/exercises/thumbs/steady-state-ride.webp',
+      );
+      expect(localizedExerciseName('Rowing Machine'), '划船机');
+      expect(localizedExerciseName('Outdoor Cycling'), '户外骑行');
+      expect(localizedMuscleName('rear_deltoids'), '后三角肌');
+
+      final mergedWithCardio = mergeBrowsableExercises(
+        dataset: exercises,
+        saved: [rowingCustom, cyclingCustom, customEx],
+      );
+      expect(
+        mergedWithCardio.any((e) => e.id == 'custom-rowing-machine'),
+        isFalse,
+      );
+      expect(
+        mergedWithCardio.any((e) => e.id == 'custom-outdoor-cycling'),
+        isFalse,
+      );
+      expect(mergedWithCardio.any((e) => e.id == 'custom-cn-1'), isTrue);
     },
   );
 

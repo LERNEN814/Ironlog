@@ -83,6 +83,7 @@ class WorkoutSharePoster extends StatelessWidget {
   final String heatmapTone;
 
   static const double logicalWidth = 400;
+  static const double exerciseIconSize = 46;
 
   static const List<String> _weekdaysZh = <String>[
     '周一',
@@ -399,7 +400,7 @@ class _PosterExerciseCard extends StatelessWidget {
                   exercise: template!,
                   animate: false,
                   show3dBadge: false,
-                  size: 46,
+                  size: WorkoutSharePoster.exerciseIconSize,
                 )
               else
                 Container(
@@ -531,8 +532,13 @@ Future<PlatformFileSaveResult> captureAndSaveWorkoutPoster({
     );
   }
 
-  // Precache every bundled 3D keyframe thumbnail referenced by this session so
-  // the offscreen RepaintBoundary paints crisp images on the very first capture.
+  final theme = Theme.of(context);
+  final mediaQuery = MediaQuery.of(context);
+  final dpr = mediaQuery.devicePixelRatio;
+
+  // Precache every bundled 3D keyframe thumbnail referenced by this session
+  // using the exact ResizeImage key that ExerciseMediaStage renders so the
+  // offscreen RepaintBoundary paints crisp icons on the very first capture.
   final thumbPaths = <String>{};
   for (final id in {
     ...session.exerciseOrder,
@@ -546,22 +552,24 @@ Future<PlatformFileSaveResult> captureAndSaveWorkoutPoster({
     );
     if (path != null) thumbPaths.add(path);
   }
-  for (final path in thumbPaths) {
-    if (!context.mounted) break;
-    try {
-      await precacheImage(AssetImage(path), context);
-    } on Object {
-      // Ignore missing assets in unit tests or custom exercise fallbacks.
-    }
-  }
+  await Future.wait([
+    for (final path in thumbPaths)
+      precacheImage(
+        ExerciseMediaStage.thumbnailImageProvider(
+          path,
+          size: WorkoutSharePoster.exerciseIconSize,
+          devicePixelRatio: dpr,
+        ),
+        context,
+        onError: (_, _) {},
+      ),
+  ]);
   if (!context.mounted) {
     return const PlatformFileSaveResult(
       status: PlatformFileSaveStatus.cancelled,
     );
   }
 
-  final theme = Theme.of(context);
-  final mediaQuery = MediaQuery.of(context);
   final boundaryKey = GlobalKey();
 
   final entry = OverlayEntry(

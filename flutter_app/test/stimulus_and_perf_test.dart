@@ -9,6 +9,9 @@ import 'package:ironlog/core/providers/derived_analytics_providers.dart';
 import 'package:ironlog/core/providers/repository_providers.dart';
 import 'package:ironlog/core/storage/repositories.dart';
 import 'package:ironlog/features/analytics/domain/one_rm_calculator.dart';
+import 'package:ironlog/features/analytics/domain/personal_records.dart';
+import 'package:ironlog/features/analytics/domain/workout_history_filter.dart';
+import 'package:ironlog/features/exercises/data/exercise_catalog.dart';
 import 'package:ironlog/features/exercises/data/exercise_dataset_loader.dart';
 import 'package:ironlog/features/heatmap/application/muscle_load_aggregator.dart';
 import 'package:ironlog/features/heatmap/application/muscle_recovery_calculator.dart';
@@ -292,6 +295,115 @@ void main() {
         await container.read(workoutSessionsProvider.notifier).delete('opt-1');
         expect(sawLoading, isFalse);
         expect(container.read(workoutSessionsProvider).requireValue, isEmpty);
+      },
+    );
+
+    test(
+      '1RM summaries, PRs, and reference 1RM merge legacy 2026 IDs with TalktoFit 2027 IDs',
+      () {
+        const aliases = <String, LegacyExerciseAlias>{
+          'exercise-dataset:0025': LegacyExerciseAlias(
+            legacyId: 'exercise-dataset:0025',
+            talktofitId: 'barbell-bench-press',
+            name: 'barbell bench press',
+            nameZh: '杠铃卧推',
+            targetMuscles: ['pectorals'],
+          ),
+        };
+        final session2026 = WorkoutSession(
+          id: 's-2026',
+          startedAt: DateTime.utc(2026, 12, 24, 18),
+          endedAt: DateTime.utc(2026, 12, 24, 19),
+          status: 'completed',
+          sets: const [
+            ExerciseSet(
+              id: 'b26-1',
+              exerciseId: 'exercise-dataset:0025',
+              setIndex: 0,
+              reps: 5,
+              weight: 90,
+              completed: true,
+            ),
+          ],
+        );
+        final session2027 = WorkoutSession(
+          id: 's-2027',
+          startedAt: DateTime.utc(2027, 1, 1, 14),
+          endedAt: DateTime.utc(2027, 1, 1, 15),
+          status: 'completed',
+          sets: const [
+            ExerciseSet(
+              id: 'b27-1',
+              exerciseId: 'talktofit:barbell-bench-press',
+              setIndex: 0,
+              reps: 5,
+              weight: 95,
+              completed: true,
+            ),
+          ],
+        );
+
+        final summaries = computeAllExerciseOneRmSummaries(
+          [session2026, session2027],
+          legacyAliases: aliases,
+        );
+        expect(summaries.keys, ['talktofit:barbell-bench-press']);
+        final merged = summaries['talktofit:barbell-bench-press']!;
+        expect(merged.history, hasLength(2));
+        expect(merged.history.first.sessionId, 's-2026');
+        expect(merged.history.last.sessionId, 's-2027');
+
+        final direct = OneRmCalculator.summarizeExercise(
+          [session2026, session2027],
+          'talktofit:barbell-bench-press',
+          legacyAliases: aliases,
+        )!;
+        expect(direct.history, hasLength(2));
+        expect(direct.exerciseId, 'talktofit:barbell-bench-press');
+
+        final prs = personalRecordsByExercise(
+          [session2026, session2027],
+          legacyAliases: aliases,
+        );
+        expect(prs, {'talktofit:barbell-bench-press': 95});
+
+        final newWeightPrs = detectNewWeightPrs(
+          session: session2027,
+          priorSessions: [session2026],
+          legacyAliases: aliases,
+        );
+        expect(newWeightPrs, {'talktofit:barbell-bench-press'});
+
+        final newOneRmPrs = detectNewOneRmPrs(
+          session: session2027,
+          priorSessions: [session2026],
+          legacyAliases: aliases,
+        );
+        expect(newOneRmPrs.keys, ['talktofit:barbell-bench-press']);
+
+        final refOneRm = computeReferenceOneRmByExercise(
+          [session2026, session2027],
+          legacyAliases: aliases,
+        );
+        expect(refOneRm.keys, ['talktofit:barbell-bench-press']);
+        expect(
+          refOneRm['talktofit:barbell-bench-press'],
+          closeTo(merged.peak.compositeKg, 1e-9),
+        );
+
+        final filteredByCanonical = filterWorkoutSessions(
+          sessions: [session2026, session2027],
+          templates: [bench],
+          actionId: 'talktofit:barbell-bench-press',
+          legacyAliases: aliases,
+        );
+        expect(filteredByCanonical, hasLength(2));
+
+        final pinned = canonicalPinnedIds(
+          const ['exercise-dataset:0025'],
+          aliases: aliases,
+        );
+        expect(pinned, contains('talktofit:barbell-bench-press'));
       },
     );
   });

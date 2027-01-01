@@ -14,6 +14,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/ui/glass/glass_card.dart';
 import '../../exercises/data/exercise_catalog.dart';
+import '../../exercises/data/exercise_dataset_loader.dart';
 import '../../exercises/domain/exercise_search.dart';
 import '../../exercises/presentation/exercise_detail_sheet.dart';
 import '../../exercises/presentation/exercise_localization.dart';
@@ -283,7 +284,7 @@ class _WorkoutSetupPageState extends ConsumerState<WorkoutSetupPage> {
 
     final weightUnit = settings.weightUnit;
 
-    final pinnedIds = settings.pinnedExerciseIds.toSet();
+    final pinnedIds = canonicalPinnedIds(settings.pinnedExerciseIds);
     final usageStats = computeExerciseUsageStats(sessions);
 
     final mergedMap = <String, ExerciseTemplate>{

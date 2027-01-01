@@ -157,7 +157,7 @@ class _ExerciseExplorerPageState extends ConsumerState<ExerciseExplorerPage> {
             context,
             dataset: dataset,
             saved: saved,
-            pinnedIds: pinnedIds.toSet(),
+            pinnedIds: canonicalPinnedIds(pinnedIds),
             usageStats: usageStats,
           ),
           loading: () => const Center(child: CircularProgressIndicator()),

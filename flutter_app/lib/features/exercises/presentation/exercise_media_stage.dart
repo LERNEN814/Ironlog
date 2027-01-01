@@ -35,6 +35,27 @@ class ExerciseMediaStage extends ConsumerWidget {
   final double size;
   final bool show3dBadge;
 
+  /// Computes the square decode extent in physical pixels used by
+  /// [ExerciseMediaStage] thumbnails so offscreen capture precaching always
+  /// matches the exact [ResizeImage] cache key.
+  static int thumbnailCacheExtentPx(double size, double devicePixelRatio) =>
+      (size * devicePixelRatio).round().clamp(64, 512);
+
+  /// Builds the exact [ImageProvider] used to display a TalktoFit 3D thumbnail
+  /// at [size] logical pixels and [devicePixelRatio].
+  static ImageProvider<Object> thumbnailImageProvider(
+    String assetPath, {
+    required double size,
+    required double devicePixelRatio,
+  }) {
+    final cachePx = thumbnailCacheExtentPx(size, devicePixelRatio);
+    return ResizeImage.resizeIfNeeded(
+      cachePx,
+      cachePx,
+      AssetImage(assetPath),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final visualPrefs = ref.watch(
@@ -63,7 +84,6 @@ class ExerciseMediaStage extends ConsumerWidget {
     final colors = AppColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    final cachePx = (size * dpr).round().clamp(64, 512);
     final thumbPath = talktofitThumbAssetPath(
       exercise,
       legacyAliases: legacyExerciseAliases,
@@ -117,11 +137,13 @@ class ExerciseMediaStage extends ConsumerWidget {
           fit: StackFit.expand,
           children: [
             if (thumbPath != null)
-              Image.asset(
-                thumbPath,
+              Image(
+                image: thumbnailImageProvider(
+                  thumbPath,
+                  size: size,
+                  devicePixelRatio: dpr,
+                ),
                 fit: BoxFit.cover,
-                cacheWidth: cachePx,
-                cacheHeight: cachePx,
                 gaplessPlayback: true,
                 errorBuilder: (_, _, _) => buildFallback(),
               )

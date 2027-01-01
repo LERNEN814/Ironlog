@@ -314,11 +314,14 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage>
     final template = _exercises[exerciseIndex].exerciseSnapshot;
     final currentSet = _sets[exerciseIndex][setIndex];
     final effectiveWeight = currentSet.effectiveWeight;
+    final canonicalId = canonicalTalktoFitIdFor(template.id);
+    final priorPr =
+        priorWeightPrs[canonicalId] ?? priorWeightPrs[template.id] ?? 0;
     final isNewPr =
         value &&
         currentSet.setType != SetType.warmup &&
         effectiveWeight > 0 &&
-        effectiveWeight > (priorWeightPrs[template.id] ?? 0);
+        effectiveWeight > priorPr;
 
     if (value) {
       if (isNewPr) {
@@ -337,10 +340,11 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage>
       unawaited(_persist());
     }
 
-    if (!widget.editOnly && value && currentSet.setType != SetType.warmup) {
-      final restSeconds =
-          settings.exerciseRestSeconds[template.id] ??
-          settings.defaultRestSeconds;
+    if (!widget.editOnly && value) {
+      final restSeconds = currentSet.setType == SetType.warmup
+          ? settings.warmupRestSeconds
+          : (settings.exerciseRestSeconds[template.id] ??
+                settings.defaultRestSeconds);
       unawaited(
         ref
             .read(restTimerProvider.notifier)
@@ -496,22 +500,42 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage>
       template,
       settings,
     );
-    final top = historySets.reduce(
-      (best, candidate) =>
-          candidate.effectiveWeight > best.effectiveWeight ? candidate : best,
-    );
     setState(() {
-      final targetSets = _sets[exerciseIndex];
-      for (var i = 0; i < targetSets.length; i++) {
-        if (!widget.editOnly && targetSets[i].completed) continue;
-        final source = i < historySets.length ? historySets[i] : top;
-        targetSets[i] = targetSets[i].copyWith(
-          weight: _prefillWeightFromHistory(source, targetPerSide),
-          reps: source.reps,
-          unit: settings.weightUnit,
-          isPerSideWeight: targetPerSide,
+      final currentSets = _sets[exerciseIndex];
+      final preservedCompleted = widget.editOnly
+          ? const <ExerciseSet>[]
+          : currentSets.where((set) => set.completed).toList(growable: false);
+      final reusableUncompleted = widget.editOnly
+          ? currentSets
+          : currentSets.where((set) => !set.completed).toList(growable: false);
+
+      final nextSets = <ExerciseSet>[...preservedCompleted];
+      final startIndex = preservedCompleted.length;
+      for (var i = startIndex; i < historySets.length; i++) {
+        final source = historySets[i];
+        final reusableOffset = i - startIndex;
+        final existing = reusableOffset < reusableUncompleted.length
+            ? reusableUncompleted[reusableOffset]
+            : null;
+        nextSets.add(
+          ExerciseSet(
+            id: existing?.id ?? _uuid.v4(),
+            exerciseId: template.id,
+            setIndex: nextSets.length,
+            reps: source.reps,
+            weight: _prefillWeightFromHistory(source, targetPerSide),
+            unit: settings.weightUnit,
+            completed: existing?.completed ?? _isBackfill,
+            setType: source.setType,
+            isPerSideWeight: targetPerSide,
+          ),
         );
       }
+
+      for (var i = 0; i < nextSets.length; i++) {
+        nextSets[i] = nextSets[i].copyWith(setIndex: i);
+      }
+      _sets[exerciseIndex] = nextSets;
     });
     if (!widget.editOnly) {
       unawaited(_persist());
@@ -747,7 +771,7 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage>
       currentExercise: currentTemplate,
       availableExercises: candidates,
       excludedIds: activeIds,
-      pinnedIds: settings.pinnedExerciseIds.toSet(),
+      pinnedIds: canonicalPinnedIds(settings.pinnedExerciseIds),
       usageStats: computeExerciseUsageStats(sessions),
     );
     if (replacement == null || !mounted) return;
@@ -861,7 +885,7 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage>
     final activeIds = _exercises.map((e) => e.exerciseSnapshot.id).toSet();
     final ranked = rankExercisesForSelection(
       exercises: available.where((e) => !activeIds.contains(e.id)),
-      pinnedIds: settings.pinnedExerciseIds.toSet(),
+      pinnedIds: canonicalPinnedIds(settings.pinnedExerciseIds),
       stats: computeExerciseUsageStats(sessions),
     );
 
@@ -1427,7 +1451,11 @@ class _ActiveWorkoutPageState extends ConsumerState<ActiveWorkoutPage>
                                 restSeconds: restSeconds,
                                 lastHistorySets: lastHistory,
                                 priorWeightPrKg:
-                                    priorWeightPrs[template.id] ?? 0,
+                                    priorWeightPrs[canonicalTalktoFitIdFor(
+                                      template.id,
+                                    )] ??
+                                    priorWeightPrs[template.id] ??
+                                    0,
                                 supportsPerSide: supportsPerSideWeight(
                                   template.equipment,
                                 ),
@@ -2192,9 +2220,9 @@ class _ExerciseCard extends StatelessWidget {
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              topHistorySet.isPerSideWeight
+                              '${topHistorySet.isPerSideWeight
                                   ? '上次：单边 ${formatWeightLabel(topHistorySet.weight, weightUnit)}（总 ${formatWeightLabel(topHistorySet.effectiveWeight, weightUnit)}） × ${topHistorySet.reps}'
-                                  : '上次：${formatWeightLabel(topHistorySet.effectiveWeight, weightUnit)} × ${topHistorySet.reps}',
+                                  : '上次：${formatWeightLabel(topHistorySet.effectiveWeight, weightUnit)} × ${topHistorySet.reps}'}${lastHistorySets.length > 1 ? ' · 共 ${lastHistorySets.length} 组' : ''}',
                               style: AppTypography.tabularNumbers(
                                 AppTypography.caption.copyWith(
                                   color: colors.textSecondary,

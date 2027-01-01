@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 
 import '../../../core/models/exercise_template.dart';
 import '../../../core/models/workout_session.dart';
+import '../../exercises/data/exercise_catalog.dart';
+import '../../exercises/data/exercise_dataset_loader.dart';
 
 /// Deduplicates [templates] by non-empty ID while preserving first occurrence.
 List<ExerciseTemplate> uniqueExerciseTemplatesById(
@@ -53,6 +55,7 @@ List<WorkoutSession> filterWorkoutSessions({
   DateTimeRange? dateRange,
   String? actionId,
   String? muscleId,
+  Map<String, LegacyExerciseAlias>? legacyAliases,
 }) {
   bool matchesDate(DateTime date) {
     if (dateRange == null) return true;
@@ -74,17 +77,40 @@ List<WorkoutSession> filterWorkoutSessions({
     return !local.isBefore(start) && !local.isAfter(end);
   }
 
+  final targetCanonicalAction = actionId == null
+      ? null
+      : canonicalTalktoFitIdFor(actionId, aliases: legacyAliases);
+
   return sessions.where((session) {
     if (!matchesDate(session.startedAt)) return false;
     if (actionId != null &&
-        session.sets.every((set) => set.exerciseId != actionId)) {
+        session.sets.every(
+          (set) =>
+              set.exerciseId != actionId &&
+              canonicalTalktoFitIdFor(
+                    set.exerciseId,
+                    aliases: legacyAliases,
+                  ) !=
+                  targetCanonicalAction,
+        )) {
       return false;
     }
     if (muscleId != null) {
-      final exerciseIds = session.sets.map((set) => set.exerciseId).toSet();
+      final exerciseIds = <String>{
+        for (final set in session.sets) ...[
+          set.exerciseId,
+          canonicalTalktoFitIdFor(set.exerciseId, aliases: legacyAliases),
+        ],
+      };
       final hasMuscle = templates.any(
         (template) =>
-            exerciseIds.contains(template.id) &&
+            (exerciseIds.contains(template.id) ||
+                exerciseIds.contains(
+                  canonicalTalktoFitIdFor(
+                    template.id,
+                    aliases: legacyAliases,
+                  ),
+                )) &&
             uniqueNonEmptyIds(template.targetMuscleIds).contains(muscleId),
       );
       if (!hasMuscle) return false;

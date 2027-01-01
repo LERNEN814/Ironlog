@@ -854,7 +854,7 @@ void main() {
   );
 
   testWidgets(
-    'ActiveWorkoutPage warmup/uncheck skip rest timer and per-exercise rest persists',
+    'ActiveWorkoutPage warmup triggers 90s rest timer, uncheck skips, and per-exercise rest persists',
     (tester) async {
       tester.view.physicalSize = const Size(1080, 2340);
       tester.view.devicePixelRatio = 3.0;
@@ -912,7 +912,8 @@ void main() {
       final savedSettings = await repositories.settings.read();
       expect(savedSettings.exerciseRestSeconds['squat-rest-test'], 150);
 
-      // Cycle SetType N -> W (warmup) and check off -> should NOT auto-start rest timer
+      // Cycle SetType N -> W (warmup) and check off -> starts default 90s warmup rest timer
+      // even though working-set rest was customized to 150s.
       await tester.tap(find.text('N'));
       await tester.pump();
       expect(find.text('W'), findsOneWidget);
@@ -924,9 +925,14 @@ void main() {
       );
       await tester.tap(check);
       await tester.pump();
+      expect(container.read(restTimerProvider).isRunning, isTrue);
+      expect(container.read(restTimerProvider).remainingSeconds, 90);
+
+      // Skip warmup timer, uncheck -> does not restart rest timer.
+      await tester.tap(find.text('跳过'));
+      await tester.pumpAndSettle();
       expect(container.read(restTimerProvider).isRunning, isFalse);
 
-      // Uncheck -> still not running
       await tester.tap(check);
       await tester.pump();
       expect(container.read(restTimerProvider).isRunning, isFalse);
@@ -943,6 +949,128 @@ void main() {
 
       await tester.tap(find.text('跳过'));
       await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'ActiveWorkoutPage prefill from history matches set count, weights, reps, volume, and set types',
+    (tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 3.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final repositories = FitnessRepositories.inMemory();
+      final bench = _exercise(
+        id: 'prefill-bench-5',
+        name: '杠铃卧推',
+        defaultSets: 3,
+        defaultReps: 10,
+      );
+      await repositories.workoutSessions.save(
+        WorkoutSession(
+          id: 'prev-5-sets',
+          startedAt: DateTime.utc(2026, 12, 24, 10),
+          endedAt: DateTime.utc(2026, 12, 24, 11),
+          status: 'completed',
+          sets: const [
+            ExerciseSet(
+              id: 'h0',
+              exerciseId: 'prefill-bench-5',
+              setIndex: 0,
+              reps: 12,
+              weight: 40,
+              setType: SetType.warmup,
+              completed: true,
+            ),
+            ExerciseSet(
+              id: 'h1',
+              exerciseId: 'prefill-bench-5',
+              setIndex: 1,
+              reps: 8,
+              weight: 80,
+              setType: SetType.working,
+              completed: true,
+            ),
+            ExerciseSet(
+              id: 'h2',
+              exerciseId: 'prefill-bench-5',
+              setIndex: 2,
+              reps: 8,
+              weight: 80,
+              setType: SetType.working,
+              completed: true,
+            ),
+            ExerciseSet(
+              id: 'h3',
+              exerciseId: 'prefill-bench-5',
+              setIndex: 3,
+              reps: 6,
+              weight: 85,
+              setType: SetType.working,
+              completed: true,
+            ),
+            ExerciseSet(
+              id: 'h4',
+              exerciseId: 'prefill-bench-5',
+              setIndex: 4,
+              reps: 6,
+              weight: 85,
+              setType: SetType.drop,
+              completed: true,
+            ),
+          ],
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            fitnessRepositoriesProvider.overrideWithValue(repositories),
+            exerciseDatasetProvider.overrideWith((ref) async => [bench]),
+            restAudioBridgeProvider.overrideWithValue(
+              const _NoopRestAudioBridge(),
+            ),
+          ],
+          child: FitnessRecordApp(
+            home: ActiveWorkoutPage(
+              exercises: [
+                WorkoutRoutineExercise(
+                  exerciseSnapshot: bench,
+                  defaultSets: 3,
+                  defaultReps: 10,
+                  defaultWeight: 0,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Starts at 3 default sets; banner mentions total count from last session.
+      expect(find.byType(SetRowCard), findsNWidgets(3));
+      expect(find.textContaining('共 5 组'), findsOneWidget);
+
+      await tester.tap(find.text('沿用上次'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SetRowCard), findsNWidgets(5));
+      final savedSessions = await repositories.workoutSessions.list();
+      final active = savedSessions.firstWhere((s) => s.id.startsWith('active-'));
+      expect(active.sets, hasLength(5));
+      expect(active.sets.map((s) => s.weight).toList(), [40, 80, 80, 85, 85]);
+      expect(active.sets.map((s) => s.reps).toList(), [12, 8, 8, 6, 6]);
+      expect(active.sets.map((s) => s.setType).toList(), [
+        SetType.warmup,
+        SetType.working,
+        SetType.working,
+        SetType.working,
+        SetType.drop,
+      ]);
+      final copiedVolume = active.sets.fold<double>(0, (sum, s) => sum + s.volume);
+      expect(copiedVolume, 40 * 12 + 80 * 8 + 80 * 8 + 85 * 6 + 85 * 6);
       expect(tester.takeException(), isNull);
     },
   );

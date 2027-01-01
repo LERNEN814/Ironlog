@@ -98,7 +98,8 @@ class _OneRmSectionState extends ConsumerState<OneRmSection> {
     final catalogById = <String, ExerciseTemplate>{
       for (final entry in baseLookup.entries)
         if (!hasTalktoFit ||
-            !entry.key.startsWith('exercise-dataset:') ||
+            (!entry.key.startsWith('exercise-dataset:') &&
+                canonicalTalktoFitIdFor(entry.key) == entry.key) ||
             allTimeSummariesById.containsKey(entry.key))
           entry.key: entry.value,
     };
@@ -120,9 +121,10 @@ class _OneRmSectionState extends ConsumerState<OneRmSection> {
       }
     }
 
+    final effectivePinnedIds = canonicalPinnedIds(settings.pinnedExerciseIds);
     final rankedCatalog = rankExercisesForSelection(
       exercises: catalogById.values,
-      pinnedIds: settings.pinnedExerciseIds.toSet(),
+      pinnedIds: effectivePinnedIds,
       stats: usageStats,
     );
 
@@ -181,7 +183,7 @@ class _OneRmSectionState extends ConsumerState<OneRmSection> {
                 exercisesWithData: exercisesWithData,
                 rankedCatalog: rankedCatalog,
                 summariesById: allTimeSummariesById,
-                pinnedIds: settings.pinnedExerciseIds.toSet(),
+                pinnedIds: effectivePinnedIds,
                 weightUnit: settings.weightUnit,
                 colors: colors,
                 onSelectExercise: (id) {
@@ -195,7 +197,7 @@ class _OneRmSectionState extends ConsumerState<OneRmSection> {
                   context: context,
                   rankedCatalog: rankedCatalog,
                   summariesById: allTimeSummariesById,
-                  pinnedIds: settings.pinnedExerciseIds.toSet(),
+                  pinnedIds: effectivePinnedIds,
                   weightUnit: settings.weightUnit,
                 ),
               ),
@@ -276,9 +278,15 @@ class _OneRmSectionState extends ConsumerState<OneRmSection> {
     required List<ExerciseTemplate> rankedCatalog,
     required List<ExerciseTemplate> exercisesWithData,
   }) {
-    if (_selectedExerciseId != null &&
-        rankedCatalog.any((ex) => ex.id == _selectedExerciseId)) {
-      return _selectedExerciseId;
+    if (_selectedExerciseId != null) {
+      if (rankedCatalog.any((ex) => ex.id == _selectedExerciseId)) {
+        return _selectedExerciseId;
+      }
+      final canonical = canonicalTalktoFitIdFor(_selectedExerciseId!);
+      if (canonical != _selectedExerciseId &&
+          rankedCatalog.any((ex) => ex.id == canonical)) {
+        return canonical;
+      }
     }
     if (exercisesWithData.isNotEmpty) {
       return exercisesWithData.first.id;

@@ -438,6 +438,40 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                         padding: EdgeInsets.symmetric(vertical: 14),
                         child: Divider(height: 1),
                       ),
+                      Text('热身组休息', style: AppTypography.cardTitle),
+                      const SizedBox(height: 2),
+                      Text(
+                        '完成热身组后同样自动倒计时（默认 90s）',
+                        style: AppTypography.caption.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final seconds in const [30, 60, 90, 120, 150, 180])
+                            ChoiceChip(
+                              key: ValueKey('settings-warmup-rest-$seconds'),
+                              label: Text('${seconds}s'),
+                              selected: settings.warmupRestSeconds == seconds,
+                              selectedColor: colors.accent.withValues(
+                                alpha: 0.18,
+                              ),
+                              onSelected: (_) async {
+                                HapticFeedback.selectionClick();
+                                await ref
+                                    .read(appSettingsProvider.notifier)
+                                    .setWarmupRestSeconds(settings, seconds);
+                              },
+                            ),
+                        ],
+                      ),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 14),
+                        child: Divider(height: 1),
+                      ),
                       Text('休息结束提示方式', style: AppTypography.cardTitle),
                       const SizedBox(height: 8),
                       Wrap(

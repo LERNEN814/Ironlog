@@ -15817,5 +15817,157 @@
     ],
     "equipment": "weighted",
     "bodyPart": "lower arms"
+  },
+  "custom-rowing-machine": {
+    "talktofitId": "steady-state-rowing-machine",
+    "name": "Rowing Machine",
+    "nameZh": "划船机有氧",
+    "targetMuscles": [
+      "lats",
+      "quadriceps"
+    ],
+    "equipment": "leverage machine",
+    "bodyPart": "cardio"
+  },
+  "custom-outdoor-cycling": {
+    "talktofitId": "steady-state-ride",
+    "name": "Outdoor Cycling",
+    "nameZh": "恒速稳态骑行",
+    "targetMuscles": [
+      "quadriceps",
+      "hamstrings"
+    ],
+    "equipment": "cardio",
+    "bodyPart": "cardio"
+  },
+  "custom-hiking": {
+    "talktofitId": "hiking",
+    "name": "Hiking",
+    "nameZh": "徒步登山",
+    "targetMuscles": [
+      "glutes",
+      "quadriceps"
+    ],
+    "equipment": "cardio",
+    "bodyPart": "cardio"
+  },
+  "custom-walk": {
+    "talktofitId": "incline-treadmill-walk",
+    "name": "Walk",
+    "nameZh": "爬坡快走",
+    "targetMuscles": [
+      "quadriceps",
+      "calves"
+    ],
+    "equipment": "cardio",
+    "bodyPart": "cardio"
+  },
+  "custom-banded-lat-pulldown": {
+    "talktofitId": "band-seated-pulldown",
+    "name": "Banded Lat Pulldown",
+    "nameZh": "弹力带坐姿下拉",
+    "targetMuscles": [
+      "lats",
+      "biceps"
+    ],
+    "equipment": "band",
+    "bodyPart": "back"
+  },
+  "custom-banded-row": {
+    "talktofitId": "band-row",
+    "name": "Banded Row",
+    "nameZh": "弹力带划船",
+    "targetMuscles": [
+      "lats",
+      "trapezius"
+    ],
+    "equipment": "band",
+    "bodyPart": "back"
+  },
+  "custom-close-grip-lat-pulldown": {
+    "talktofitId": "narrow-pulldown",
+    "name": "Close-Grip Lat Pulldown",
+    "nameZh": "窄握高位下拉",
+    "targetMuscles": [
+      "lats",
+      "biceps"
+    ],
+    "equipment": "cable",
+    "bodyPart": "back"
+  },
+  "custom-cable-bent-over-rear-delt-raise": {
+    "talktofitId": "cable-crossover-rear-delt-fly",
+    "name": "Cable Bent-over Rear Delt Raise",
+    "nameZh": "龙门架交叉后束飞鸟",
+    "targetMuscles": [
+      "deltoids",
+      "trapezius"
+    ],
+    "equipment": "cable",
+    "bodyPart": "shoulders"
+  },
+  "custom-knee-push-up": {
+    "talktofitId": "bodyweight-knee-push-ups",
+    "name": "Knee Push-up",
+    "nameZh": "跪姿俯卧撑",
+    "targetMuscles": [
+      "pectorals",
+      "triceps"
+    ],
+    "equipment": "body weight",
+    "bodyPart": "chest"
+  },
+  "custom-plank": {
+    "talktofitId": "front-plank-on-elbows",
+    "name": "Plank",
+    "nameZh": "肘撑平板支撑",
+    "targetMuscles": [
+      "abs",
+      "obliques"
+    ],
+    "equipment": "body weight",
+    "bodyPart": "waist"
+  },
+  "custom-side-plank": {
+    "talktofitId": "elbow-side-plank",
+    "name": "Side Plank",
+    "nameZh": "屈肘侧平板支撑",
+    "targetMuscles": [
+      "obliques",
+      "abs"
+    ],
+    "equipment": "body weight",
+    "bodyPart": "waist"
+  },
+  "custom-plate-front-raise": {
+    "talktofitId": "plate-front-raise",
+    "name": "Plate Front Raise",
+    "nameZh": "杠铃片前平举",
+    "targetMuscles": [
+      "deltoids"
+    ],
+    "equipment": "weighted",
+    "bodyPart": "shoulders"
+  },
+  "custom-rope-tricep-pushdown": {
+    "talktofitId": "cable-rope-pushdown",
+    "name": "Rope Tricep Pushdown",
+    "nameZh": "绳索三头下压",
+    "targetMuscles": [
+      "triceps"
+    ],
+    "equipment": "cable",
+    "bodyPart": "upper arms"
+  },
+  "custom-single-arm-cable-row": {
+    "talktofitId": "machine-seated-cable-row",
+    "name": "Single-Arm Cable Row",
+    "nameZh": "坐姿绳索划船",
+    "targetMuscles": [
+      "lats",
+      "biceps"
+    ],
+    "equipment": "cable",
+    "bodyPart": "back"
   }
 }

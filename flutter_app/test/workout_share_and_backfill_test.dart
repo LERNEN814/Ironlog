@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:ironlog/core/export/platform_export_service.dart';
+import 'package:ironlog/core/models/domain_enums.dart';
 import 'package:ironlog/core/models/exercise_set.dart';
 import 'package:ironlog/core/models/exercise_template.dart';
 import 'package:ironlog/core/models/workout_routine_template.dart';
@@ -408,6 +409,73 @@ void main() {
 
       // Let the floating toast animation finish cleanly.
       await tester.pumpAndSettle(const Duration(seconds: 3));
+    },
+  );
+
+  testWidgets(
+    'WorkoutSharePoster uses the exact same ResizeImage key as ExerciseMediaStage.thumbnailImageProvider',
+    (tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 3.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final now = DateTime.utc(2027, 1, 1, 10);
+      final bench = ExerciseTemplate(
+        id: 'talktofit:barbell-bench-press',
+        name: 'barbell bench press',
+        bodyPart: 'chest',
+        equipment: 'barbell',
+        targetMuscleIds: const ['pectorals'],
+        mediaGifPath: 'talktofit:barbell-bench-press',
+        createdAt: now,
+        updatedAt: now,
+      );
+      final session = WorkoutSession(
+        id: 'poster-key-test',
+        startedAt: now,
+        endedAt: now.add(const Duration(minutes: 30)),
+        status: 'completed',
+        exerciseOrder: const ['talktofit:barbell-bench-press'],
+        sets: const [
+          ExerciseSet(
+            id: 's1',
+            exerciseId: 'talktofit:barbell-bench-press',
+            setIndex: 0,
+            reps: 5,
+            weight: 95,
+            completed: true,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: AppTheme.dark(),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: WorkoutSharePoster(
+                  session: session,
+                  exercisesById: {bench.id: bench},
+                  weightUnit: WeightUnit.kg,
+                  bodyArtSex: 'male',
+                  heatmapTone: 'ember',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final expectedProvider = ExerciseMediaStage.thumbnailImageProvider(
+        'assets/exercises/thumbs/barbell-bench-press.webp',
+        size: WorkoutSharePoster.exerciseIconSize,
+        devicePixelRatio: 3.0,
+      );
+      final images = tester.widgetList<Image>(find.byType(Image)).toList();
+      expect(images.any((img) => img.image == expectedProvider), isTrue);
     },
   );
 }

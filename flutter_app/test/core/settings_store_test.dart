@@ -106,6 +106,7 @@ void main() {
     const configured = AppSettings(
       themeMode: 'light',
       defaultRestSeconds: 120,
+      warmupRestSeconds: 60,
       restAlertMode: RestAlertMode.mediaAuto,
       restVibrationEnabled: false,
       pinnedExerciseIds: ['bench-press', 'barbell-squat'],
@@ -115,12 +116,20 @@ void main() {
     expect(roundTripped, configured);
     expect(roundTripped.hashCode, configured.hashCode);
 
-    // Clamps defaultRestSeconds into 30..600
+    // Missing warmupRestSeconds defaults to 90s for legacy settings JSON
+    expect(
+      AppSettings.fromJson(const {'weightUnit': 'kg'}).warmupRestSeconds,
+      90,
+    );
+
+    // Clamps defaultRestSeconds & warmupRestSeconds into 30..600
     final clamped = AppSettings.fromJson({
       'defaultRestSeconds': 10,
+      'warmupRestSeconds': 999,
       'exerciseRestSeconds': {'bench-press': 999},
     });
     expect(clamped.defaultRestSeconds, 30);
+    expect(clamped.warmupRestSeconds, 600);
     expect(clamped.exerciseRestSeconds['bench-press'], 600);
 
     // Corrupt store falls back cleanly to AppSettings.defaults
@@ -147,6 +156,10 @@ void main() {
       await notifier.setDefaultRestSeconds(current, 750);
       current = container.read(appSettingsProvider).requireValue;
       expect(current.defaultRestSeconds, 600);
+
+      await notifier.setWarmupRestSeconds(current, 120);
+      current = container.read(appSettingsProvider).requireValue;
+      expect(current.warmupRestSeconds, 120);
 
       await notifier.setRestAlertMode(current, RestAlertMode.vibrateOnly);
       current = container.read(appSettingsProvider).requireValue;

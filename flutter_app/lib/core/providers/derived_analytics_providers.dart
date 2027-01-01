@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/analytics/domain/one_rm_calculator.dart';
+import '../../features/exercises/data/exercise_catalog.dart';
 import '../../features/exercises/data/exercise_dataset_loader.dart';
 import '../../features/heatmap/application/muscle_recovery_calculator.dart';
 import '../../features/workout/application/exercise_ranking.dart';
@@ -29,6 +30,7 @@ final exerciseLookupProvider = Provider<Map<String, ExerciseTemplate>>((ref) {
 final exerciseUsageStatsProvider = Provider<Map<String, ExerciseUsageStats>>((
   ref,
 ) {
+  ref.watch(exerciseDatasetProvider.select((s) => s.hasValue));
   final sessions =
       ref.watch(workoutSessionsProvider).valueOrNull ??
       const <WorkoutSession>[];
@@ -37,13 +39,16 @@ final exerciseUsageStatsProvider = Provider<Map<String, ExerciseUsageStats>>((
   );
 });
 
-/// Single-pass O(sessions) all-time 1RM summaries keyed by `exerciseId`.
+/// Single-pass O(sessions) all-time 1RM summaries keyed by canonical
+/// `exerciseId` (merging retired `exercise-dataset:*` and aliased legacy IDs
+/// into their `talktofit:*` equivalent).
 ///
 /// Replaces O(680 * sessions) per-build loops in `OneRmSection` and supplies
 /// exact multi-formula volume-aware 1RM references to both load & recovery
 /// heatmaps at near-zero marginal cost.
 final allTimeOneRmSummariesProvider =
     Provider<Map<String, ExerciseOneRmSummary>>((ref) {
+      ref.watch(exerciseDatasetProvider.select((s) => s.hasValue));
       final sessions =
           ref.watch(workoutSessionsProvider).valueOrNull ??
           const <WorkoutSession>[];
@@ -51,10 +56,12 @@ final allTimeOneRmSummariesProvider =
     });
 
 /// Pure single-pass O(sessions) 1RM summary builder for all exercises present
-/// in completed [sessions].
+/// in completed [sessions], keyed by canonical TalktoFit ID when an alias
+/// exists.
 Map<String, ExerciseOneRmSummary> computeAllExerciseOneRmSummaries(
-  Iterable<WorkoutSession> sessions,
-) {
+  Iterable<WorkoutSession> sessions, {
+  Map<String, LegacyExerciseAlias>? legacyAliases,
+}) {
   final completed = sessions.where((s) => s.isCompleted).toList()
     ..sort((a, b) => a.startedAt.compareTo(b.startedAt));
   if (completed.isEmpty) return const <String, ExerciseOneRmSummary>{};
@@ -67,11 +74,17 @@ Map<String, ExerciseOneRmSummary> computeAllExerciseOneRmSummaries(
           set.setType != SetType.warmup &&
           set.effectiveWeight > 0 &&
           set.reps > 0) {
-        idsInSession.add(set.exerciseId);
+        idsInSession.add(
+          canonicalTalktoFitIdFor(set.exerciseId, aliases: legacyAliases),
+        );
       }
     }
     for (final exerciseId in idsInSession) {
-      final estimate = OneRmCalculator.estimateSession(session, exerciseId);
+      final estimate = OneRmCalculator.estimateSession(
+        session,
+        exerciseId,
+        legacyAliases: legacyAliases,
+      );
       if (estimate != null) {
         historyByExercise.putIfAbsent(exerciseId, () => []).add(estimate);
       }

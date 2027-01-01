@@ -115,10 +115,15 @@ class _HistoryCalendarSectionState
     final referencedIds = <String>{
       for (final session in visibleSessions)
         for (final set in session.sets)
-          if (set.exerciseId.trim().isNotEmpty) set.exerciseId,
+          if (set.exerciseId.trim().isNotEmpty)
+            canonicalTalktoFitIdFor(set.exerciseId),
     };
+    final canonicalSaved = canonicalizeLibraryExercises(
+      dataset: dataset,
+      saved: savedTemplates,
+    );
     final filterTemplates = uniqueExerciseTemplatesById(<ExerciseTemplate>[
-      ...savedTemplates,
+      ...canonicalSaved,
       for (final id in referencedIds)
         if (exercisesById.containsKey(id)) exercisesById[id]!,
     ]);

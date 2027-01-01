@@ -57,7 +57,9 @@ class _ExerciseDetailSheetBody extends ConsumerWidget {
         ref.watch(workoutSessionsProvider).valueOrNull ??
         const <WorkoutSession>[];
 
-    final isPinned = settings.pinnedExerciseIds.contains(exercise.id);
+    final isPinned = canonicalPinnedIds(
+      settings.pinnedExerciseIds,
+    ).contains(exercise.id);
     final localizedName = localizedExerciseName(exercise.name);
     final showRawName =
         localizedName.trim().toLowerCase() !=

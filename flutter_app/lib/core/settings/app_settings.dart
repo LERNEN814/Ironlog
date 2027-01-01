@@ -12,6 +12,7 @@ class AppSettings {
     this.templateOrder = const <String>[],
     this.themeMode = 'system',
     this.defaultRestSeconds = defaultRestDurationSeconds,
+    this.warmupRestSeconds = defaultWarmupRestDurationSeconds,
     this.restAlertMode = RestAlertMode.headphoneOnly,
     this.restVibrationEnabled = true,
     this.pinnedExerciseIds = const <String>[],
@@ -27,6 +28,7 @@ class AppSettings {
   static const int minRestSeconds = 30;
   static const int maxRestSeconds = 600;
   static const int defaultRestDurationSeconds = 90;
+  static const int defaultWarmupRestDurationSeconds = 90;
 
   final WeightUnit weightUnit;
   final bool remindersEnabled;
@@ -34,6 +36,7 @@ class AppSettings {
   final List<String> templateOrder;
   final String themeMode;
   final int defaultRestSeconds;
+  final int warmupRestSeconds;
   final RestAlertMode restAlertMode;
   final bool restVibrationEnabled;
   final List<String> pinnedExerciseIds;
@@ -55,6 +58,7 @@ class AppSettings {
     List<String>? templateOrder,
     String? themeMode,
     int? defaultRestSeconds,
+    int? warmupRestSeconds,
     RestAlertMode? restAlertMode,
     bool? restVibrationEnabled,
     List<String>? pinnedExerciseIds,
@@ -76,6 +80,9 @@ class AppSettings {
     defaultRestSeconds: defaultRestSeconds != null
         ? defaultRestSeconds.clamp(minRestSeconds, maxRestSeconds)
         : this.defaultRestSeconds,
+    warmupRestSeconds: warmupRestSeconds != null
+        ? warmupRestSeconds.clamp(minRestSeconds, maxRestSeconds)
+        : this.warmupRestSeconds,
     restAlertMode: restAlertMode ?? this.restAlertMode,
     restVibrationEnabled: restVibrationEnabled ?? this.restVibrationEnabled,
     pinnedExerciseIds: pinnedExerciseIds ?? this.pinnedExerciseIds,
@@ -99,6 +106,7 @@ class AppSettings {
     'templateOrder': templateOrder,
     'themeMode': themeMode,
     'defaultRestSeconds': defaultRestSeconds,
+    'warmupRestSeconds': warmupRestSeconds,
     'restAlertMode': restAlertMode.name,
     'restVibrationEnabled': restVibrationEnabled,
     'pinnedExerciseIds': pinnedExerciseIds,
@@ -125,6 +133,10 @@ class AppSettings {
     final defaultRestSeconds = rawRest is num
         ? rawRest.toInt().clamp(minRestSeconds, maxRestSeconds)
         : defaultRestDurationSeconds;
+    final rawWarmupRest = json['warmupRestSeconds'];
+    final warmupRestSeconds = rawWarmupRest is num
+        ? rawWarmupRest.toInt().clamp(minRestSeconds, maxRestSeconds)
+        : defaultWarmupRestDurationSeconds;
     final rawAlertMode = json['restAlertMode'];
     final restAlertMode = RestAlertMode.values.firstWhere(
       (value) => value.name == rawAlertMode,
@@ -173,6 +185,7 @@ class AppSettings {
           ? json['themeMode'] as String
           : 'system',
       defaultRestSeconds: defaultRestSeconds,
+      warmupRestSeconds: warmupRestSeconds,
       restAlertMode: restAlertMode,
       restVibrationEnabled: restVibrationEnabled,
       pinnedExerciseIds: pinnedExerciseIds,
@@ -215,6 +228,7 @@ class AppSettings {
       _listEquals(other.templateOrder, templateOrder) &&
       other.themeMode == themeMode &&
       other.defaultRestSeconds == defaultRestSeconds &&
+      other.warmupRestSeconds == warmupRestSeconds &&
       other.restAlertMode == restAlertMode &&
       other.restVibrationEnabled == restVibrationEnabled &&
       _listEquals(other.pinnedExerciseIds, pinnedExerciseIds) &&
@@ -236,6 +250,7 @@ class AppSettings {
     Object.hashAll(templateOrder),
     themeMode,
     defaultRestSeconds,
+    warmupRestSeconds,
     restAlertMode,
     restVibrationEnabled,
     Object.hashAll(pinnedExerciseIds),

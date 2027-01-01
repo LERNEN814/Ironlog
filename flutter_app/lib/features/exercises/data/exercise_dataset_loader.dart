@@ -39,18 +39,35 @@ String canonicalTalktoFitIdFor(
   return exerciseId;
 }
 
+/// Expands [pinnedIds] to include both raw stored IDs and their canonical
+/// `talktofit:<clipId>` equivalents so pin badges stay consistent across tabs
+/// after legacy exercise migration.
+Set<String> canonicalPinnedIds(
+  Iterable<String> pinnedIds, {
+  Map<String, LegacyExerciseAlias>? aliases,
+}) => <String>{
+  for (final id in pinnedIds) ...[
+    id,
+    canonicalTalktoFitIdFor(id, aliases: aliases),
+  ],
+};
+
 /// Merges [dataset] and [saved] templates for **browsing and picking**
 /// (`ExerciseExplorerPage`, `WorkoutSetupPage`, swap/add sheets).
 ///
 /// When the 680-exercise TalktoFit catalog is loaded, retired legacy
-/// `exercise-dataset:*` templates saved from older versions are excluded from
+/// `exercise-dataset:*` templates and any aliased historical IDs (such as
+/// unlocalized imported `custom-*` cardio/strength duplicates mapped in
+/// `legacy_exercise_aliases.json`) saved from older versions are excluded from
 /// browse/pick lists so users only see the unified 3D catalog plus their own
-/// custom exercises. Historical sessions referencing `exercise-dataset:*`
-/// remain fully resolvable via [buildExerciseLookup].
+/// unmapped custom exercises. Historical sessions remain fully resolvable via
+/// [buildExerciseLookup].
 List<ExerciseTemplate> mergeBrowsableExercises({
   required Iterable<ExerciseTemplate> dataset,
   required Iterable<ExerciseTemplate> saved,
+  Map<String, LegacyExerciseAlias>? aliases,
 }) {
+  final effectiveAliases = aliases ?? _legacyAliasesCache;
   final datasetList = dataset.toList(growable: false);
   final hasTalktoFitCatalog = datasetList.any(
     (e) => e.id.startsWith('talktofit:'),
@@ -59,7 +76,13 @@ List<ExerciseTemplate> mergeBrowsableExercises({
     for (final exercise in datasetList) exercise.id: exercise,
   };
   for (final exercise in saved) {
-    if (hasTalktoFitCatalog && exercise.id.startsWith('exercise-dataset:')) {
+    final canonicalId = canonicalTalktoFitIdFor(
+      exercise.id,
+      aliases: effectiveAliases,
+    );
+    if (hasTalktoFitCatalog &&
+        (exercise.id.startsWith('exercise-dataset:') ||
+            canonicalId != exercise.id)) {
       continue;
     }
     byId[exercise.id] = exercise;
@@ -68,13 +91,15 @@ List<ExerciseTemplate> mergeBrowsableExercises({
 }
 
 /// Canonicalizes a user's saved library list (`过去使用过的动作`), upgrading
-/// retired `exercise-dataset:*` entries to their matching `talktofit:*`
-/// templates from [dataset] while keeping genuine custom exercises intact.
+/// retired `exercise-dataset:*` and aliased legacy entries to their matching
+/// `talktofit:*` templates from [dataset] while keeping genuine unmapped
+/// custom exercises intact.
 List<ExerciseTemplate> canonicalizeLibraryExercises({
   required Iterable<ExerciseTemplate> dataset,
   required Iterable<ExerciseTemplate> saved,
   Map<String, LegacyExerciseAlias>? aliases,
 }) {
+  final effectiveAliases = aliases ?? _legacyAliasesCache;
   final datasetById = <String, ExerciseTemplate>{
     for (final e in dataset) e.id: e,
   };
@@ -83,11 +108,13 @@ List<ExerciseTemplate> canonicalizeLibraryExercises({
   );
   final result = <String, ExerciseTemplate>{};
   for (final exercise in saved) {
-    if (hasTalktoFitCatalog && exercise.id.startsWith('exercise-dataset:')) {
-      final canonicalId = canonicalTalktoFitIdFor(
-        exercise.id,
-        aliases: aliases,
-      );
+    final canonicalId = canonicalTalktoFitIdFor(
+      exercise.id,
+      aliases: effectiveAliases,
+    );
+    if (hasTalktoFitCatalog &&
+        (exercise.id.startsWith('exercise-dataset:') ||
+            canonicalId != exercise.id)) {
       final replacement = datasetById[canonicalId];
       if (replacement != null) {
         result[replacement.id] = replacement;

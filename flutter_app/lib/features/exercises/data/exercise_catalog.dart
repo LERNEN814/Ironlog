@@ -135,7 +135,7 @@ class LegacyExerciseAlias {
     return ExerciseTemplate(
       id: legacyId,
       name: name,
-      category: 'strength',
+      category: bodyPart == 'cardio' ? 'cardio' : 'strength',
       bodyPart: bodyPart,
       equipment: equipment,
       targetMuscleIds: targetMuscles,

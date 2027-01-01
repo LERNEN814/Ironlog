@@ -4,9 +4,9 @@
 
 零联网权限、零账号依赖，将流畅的液态玻璃与物理弹簧交互、统一矢量解剖热力图、原生 OpenGL ES 3 离线 3D 动作演示库、蓝牙耳机友好的后台组间歇提醒，以及多公式训练量感知 1RM 估算整合在一个简洁顺手的本地工具中。
 
-- **最新版本下载**：[GitHub Releases (v2.2.1)](https://github.com/LERNEN814/Ironlog/releases/latest)
-  - 预编译安装包 `IronLog-v2.2.1-android-arm64.apk`（`168.27 MB`，`arm64-v8a` 正式签名版）已内置全部 **680** 个离线 3D 交互动作模型、关键帧缩略图与中文化动作目录。
-  - APK SHA-256：`36D8001036BBBC759835B5F25A3918D665720353D35332DAD733E4D21F86B177`
+- **最新版本下载**：[GitHub Releases (v2.2.2)](https://github.com/LERNEN814/Ironlog/releases/latest)
+  - 预编译安装包 `IronLog-v2.2.2-android-arm64.apk`（`168.27 MB`，`arm64-v8a` 正式签名版）已内置全部 **680** 个离线 3D 交互动作模型、关键帧缩略图与中文化动作目录。
+  - APK SHA-256：`2A0AAE14194E68F1A6A6CF46EA0529ECAFAF130941F64A9C122085A8E7D9749D`
   - 正式签名证书 SHA-256：`E7:AA:C7:6D:6D:02:11:31:EB:DC:62:5F:95:A0:B6:23:60:E9:AA:E5:32:07:CA:7F:E5:0D:53:25:8B:13:38:BF`
 
 ---

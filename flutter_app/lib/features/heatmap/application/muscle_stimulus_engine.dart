@@ -34,8 +34,9 @@ DateTime effectiveWorkoutTimestamp(WorkoutSession session) {
 /// Computes each exercise's peak multi-formula, volume-aware 1RM (`compositeKg`)
 /// in a single O(sessions) pass over completed [sessions].
 Map<String, double> computeReferenceOneRmByExercise(
-  Iterable<WorkoutSession> sessions,
-) {
+  Iterable<WorkoutSession> sessions, {
+  Map<String, LegacyExerciseAlias>? legacyAliases,
+}) {
   final peakByExercise = <String, double>{};
   for (final session in sessions) {
     if (!session.isCompleted) continue;
@@ -45,11 +46,17 @@ Map<String, double> computeReferenceOneRmByExercise(
           set.setType != SetType.warmup &&
           set.effectiveWeight > 0 &&
           set.reps > 0) {
-        exerciseIds.add(set.exerciseId);
+        exerciseIds.add(
+          canonicalTalktoFitIdFor(set.exerciseId, aliases: legacyAliases),
+        );
       }
     }
     for (final exId in exerciseIds) {
-      final estimate = OneRmCalculator.estimateSession(session, exId);
+      final estimate = OneRmCalculator.estimateSession(
+        session,
+        exId,
+        legacyAliases: legacyAliases,
+      );
       if (estimate == null) continue;
       final existing = peakByExercise[exId] ?? 0.0;
       if (estimate.compositeKg > existing) {
@@ -122,18 +129,25 @@ Map<String, double> computeSessionMuscleStimulusByGymId({
   if (!session.isCompleted) return const <String, double>{};
 
   final completedByExercise = <String, List<ExerciseSet>>{};
+  final rawIdByCanonical = <String, String>{};
   for (final set in session.sets) {
     if (!set.completed) continue;
-    completedByExercise.putIfAbsent(set.exerciseId, () => []).add(set);
+    final canonicalId = canonicalTalktoFitIdFor(
+      set.exerciseId,
+      aliases: legacyAliases,
+    );
+    completedByExercise.putIfAbsent(canonicalId, () => []).add(set);
+    rawIdByCanonical.putIfAbsent(canonicalId, () => set.exerciseId);
   }
   if (completedByExercise.isEmpty) return const <String, double>{};
 
   final stimulusByGymId = <String, double>{};
 
   for (final entry in completedByExercise.entries) {
-    final exerciseId = entry.key;
+    final canonicalId = entry.key;
+    final rawId = rawIdByCanonical[canonicalId] ?? canonicalId;
     final sets = entry.value;
-    final template = templatesById[exerciseId];
+    final template = templatesById[canonicalId] ?? templatesById[rawId];
     if (template == null) continue;
 
     final shares = resolveGymMuscleShares(
@@ -144,8 +158,13 @@ Map<String, double> computeSessionMuscleStimulusByGymId({
     if (shares.isEmpty) continue;
 
     final refOneRm =
-        referenceOneRmByExercise[exerciseId] ??
-        OneRmCalculator.estimateSession(session, exerciseId)?.compositeKg ??
+        referenceOneRmByExercise[canonicalId] ??
+        referenceOneRmByExercise[rawId] ??
+        OneRmCalculator.estimateSession(
+          session,
+          canonicalId,
+          legacyAliases: legacyAliases,
+        )?.compositeKg ??
         0.0;
 
     final exerciseStimulus = _computeExerciseSessionStimulus(

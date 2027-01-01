@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import '../../../core/models/domain_enums.dart';
 import '../../../core/models/exercise_set.dart';
 import '../../../core/models/workout_session.dart';
+import '../../exercises/data/exercise_catalog.dart';
+import '../../exercises/data/exercise_dataset_loader.dart';
 
 /// Supported classic 1RM estimation formulas.
 enum OneRmFormula { epley, brzycki, wathan, lombardi, oconner }
@@ -138,12 +140,22 @@ class OneRmCalculator {
   /// with positive weight and reps for [exerciseId].
   static SessionOneRmEstimate? estimateSession(
     WorkoutSession session,
-    String exerciseId,
-  ) {
+    String exerciseId, {
+    Map<String, LegacyExerciseAlias>? legacyAliases,
+  }) {
+    final targetCanonical = canonicalTalktoFitIdFor(
+      exerciseId,
+      aliases: legacyAliases,
+    );
     final eligible = session.sets
         .where(
           (set) =>
-              set.exerciseId == exerciseId &&
+              (set.exerciseId == exerciseId ||
+                  canonicalTalktoFitIdFor(
+                        set.exerciseId,
+                        aliases: legacyAliases,
+                      ) ==
+                      targetCanonical) &&
               set.completed &&
               set.setType != SetType.warmup &&
               set.effectiveWeight > 0 &&
@@ -240,14 +252,19 @@ class OneRmCalculator {
   /// completed [sessions], returning `null` if no session has eligible sets.
   static ExerciseOneRmSummary? summarizeExercise(
     Iterable<WorkoutSession> sessions,
-    String exerciseId,
-  ) {
+    String exerciseId, {
+    Map<String, LegacyExerciseAlias>? legacyAliases,
+  }) {
     final completedSessions = sessions.where((s) => s.isCompleted).toList()
       ..sort((a, b) => a.startedAt.compareTo(b.startedAt));
 
     final history = <SessionOneRmEstimate>[];
     for (final session in completedSessions) {
-      final estimate = estimateSession(session, exerciseId);
+      final estimate = estimateSession(
+        session,
+        exerciseId,
+        legacyAliases: legacyAliases,
+      );
       if (estimate != null) history.add(estimate);
     }
 
@@ -261,7 +278,7 @@ class OneRmCalculator {
     }
 
     return ExerciseOneRmSummary(
-      exerciseId: exerciseId,
+      exerciseId: canonicalTalktoFitIdFor(exerciseId, aliases: legacyAliases),
       peak: peak,
       latest: history.last,
       history: List.unmodifiable(history),

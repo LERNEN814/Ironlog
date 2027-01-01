@@ -73,6 +73,16 @@ class AppSettingsNotifier extends AsyncNotifier<AppSettings> {
         ),
       );
 
+  Future<bool> setWarmupRestSeconds(AppSettings current, int seconds) async =>
+      _save(
+        current.copyWith(
+          warmupRestSeconds: seconds.clamp(
+            AppSettings.minRestSeconds,
+            AppSettings.maxRestSeconds,
+          ),
+        ),
+      );
+
   Future<bool> setRestAlertMode(
     AppSettings current,
     RestAlertMode mode,

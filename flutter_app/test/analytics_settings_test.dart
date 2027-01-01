@@ -508,7 +508,7 @@ void main() {
       );
 
       // Rest timer 30s steps: 90s -> +30s = 120s -> -30s = 90s
-      expect(find.text('90s'), findsOneWidget);
+      expect(find.text('90s'), findsWidgets);
       await tester.tap(find.text('+30s'));
       await tester.pumpAndSettle();
       expect(
@@ -523,7 +523,10 @@ void main() {
       );
 
       // RestAlertMode switching -> 媒体通道自动
-      await tester.tap(find.text('媒体通道自动'));
+      final mediaAutoChip = find.text('媒体通道自动');
+      await tester.ensureVisible(mediaAutoChip);
+      await tester.pumpAndSettle();
+      await tester.tap(mediaAutoChip);
       await tester.pumpAndSettle();
       expect(
         container.read(appSettingsProvider).requireValue.restAlertMode,
@@ -863,7 +866,7 @@ void main() {
         container.read(appSettingsProvider).requireValue.defaultRestSeconds,
         30,
       );
-      expect(find.text('30s'), findsOneWidget);
+      expect(find.text('30s'), findsWidgets);
 
       // Tapping disabled -30s keeps 30s
       await tester.tap(find.text('-30s'));
@@ -890,6 +893,21 @@ void main() {
       expect(
         container.read(appSettingsProvider).requireValue.defaultRestSeconds,
         300,
+      );
+
+      // Warmup rest chip updates warmupRestSeconds (default 90s)
+      expect(
+        container.read(appSettingsProvider).requireValue.warmupRestSeconds,
+        90,
+      );
+      final warmupChip = find.byKey(const ValueKey('settings-warmup-rest-120'));
+      await tester.ensureVisible(warmupChip);
+      await tester.pumpAndSettle();
+      await tester.tap(warmupChip);
+      await tester.pumpAndSettle();
+      expect(
+        container.read(appSettingsProvider).requireValue.warmupRestSeconds,
+        120,
       );
 
       // Default CSV export saves directly to a local file

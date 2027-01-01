@@ -10,8 +10,8 @@ import 'package:uuid/uuid.dart';
 
 import '../../../core/models/body_metric.dart';
 import '../../../core/models/domain_enums.dart';
-import '../../../core/models/exercise_template.dart';
 import '../../../core/models/workout_session.dart';
+import '../../../core/providers/derived_analytics_providers.dart';
 import '../../../core/providers/repository_providers.dart';
 import '../../../core/providers/settings_providers.dart';
 import '../../../core/settings/app_settings.dart';
@@ -19,7 +19,6 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/ui/glass/glass_card.dart';
 import '../../../core/ui/motion/entrance.dart';
-import '../../exercises/data/exercise_dataset_loader.dart';
 import '../../exercises/presentation/exercise_localization.dart';
 import '../../heatmap/application/muscle_load_aggregator.dart';
 import '../../workout/application/weight_utils.dart';
@@ -117,18 +116,11 @@ class _BodyWeightTrendsSectionState
     final sessions =
         ref.watch(workoutSessionsProvider).valueOrNull ??
         const <WorkoutSession>[];
-    final savedTemplates =
-        ref.watch(exerciseTemplatesProvider).valueOrNull ??
-        const <ExerciseTemplate>[];
-    final datasetTemplates =
-        ref.watch(exerciseDatasetProvider).valueOrNull ??
-        const <ExerciseTemplate>[];
+    final lookup = ref.watch(exerciseLookupProvider);
 
     final namesById = <String, String>{
-      for (final template in datasetTemplates)
-        template.id: localizedExerciseName(template.name),
-      for (final template in savedTemplates)
-        template.id: localizedExerciseName(template.name),
+      for (final entry in lookup.entries)
+        entry.key: localizedExerciseName(entry.value.name),
     };
 
     final allWeights =
